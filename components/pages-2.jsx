@@ -549,13 +549,19 @@ const CONSEJOS_OPCIONES = [
 const _postsEnVuelo = {};
 // Token vencido (8 h en el backend) o reemplazado por un login en otro
 // dispositivo: AdminPage escucha este evento y vuelve al login.
-const adminSesionExpirada = (r) => {
-  if (r && r.code === 'NO_AUTORIZADO') window.dispatchEvent(new Event('sociem:sesion-expirada'));
+// Solo cuenta si el token con que salió la petición sigue siendo el actual:
+// una respuesta tardía de la sesión vieja no debe cerrar un login recién hecho.
+const adminTokenActual = () => { try { return localStorage.getItem('sociem_token') || ''; } catch (e) { return ''; } };
+const adminSesionExpirada = (r, tokenUsado) => {
+  if (r && r.code === 'NO_AUTORIZADO' && tokenUsado === adminTokenActual()) {
+    window.dispatchEvent(new Event('sociem:sesion-expirada'));
+  }
 };
 const adminApi = {
   async get(route, action, params) {
+    const tk = adminTokenActual();
     const r = await window.SOCIEM_API.get(route, action, params);
-    adminSesionExpirada(r);
+    adminSesionExpirada(r, tk);
     if (!r || r.ok === false) {
       const err = new Error((r && r.error) || 'Sin respuesta del servidor');
       err.code = r && r.code; throw err;
@@ -567,8 +573,9 @@ const adminApi = {
     if (_postsEnVuelo[clave]) return _postsEnVuelo[clave];
     _postsEnVuelo[clave] = (async () => {
       try {
+        const tk = adminTokenActual();
         const r = await window.SOCIEM_API.post(route, action, body);
-        adminSesionExpirada(r);
+        adminSesionExpirada(r, tk);
         if (!r || r.ok === false) {
           const err = new Error((r && r.error) || 'Sin respuesta del servidor');
           err.code = r && r.code; throw err;

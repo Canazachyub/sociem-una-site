@@ -111,12 +111,14 @@
   }
 
   function logout() {
-    var t = token();
+    // Avisar al backend ANTES de borrar: get() lee el token de localStorage
+    // al armar la URL (síncrono), y si ya no está el logout llega sin token
+    // y la sesión del servidor queda viva.
+    if (token()) post('auth', 'logout', {}); // best-effort, no esperamos
     try {
       localStorage.removeItem('sociem_token');
       localStorage.removeItem('sociem_user');
     } catch (e) {}
-    if (t) post('auth', 'logout', {}); // best-effort, no esperamos
   }
 
   function currentUser() {
