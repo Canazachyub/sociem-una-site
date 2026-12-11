@@ -1,5 +1,5 @@
 /* ============================================================================
-   Tamizaje · PDF del paciente con el formato oficial de CPAIS
+   Tamizaje, PDF del paciente con el formato oficial de CPAIS
    ----------------------------------------------------------------------------
    Página 1: "FICHA DE CONTROL" (fondo rosado, tarjeta blanca, tablas
    FECHA/CONCEPTO/RESULTADO y recuadros de Notas).
@@ -31,11 +31,21 @@
     recursos = Promise.all(Object.keys(FUENTES).map(function (k) {
       return aBase64(base + 'assets/fonts/' + FUENTES[k] + '.ttf').then(function (b) { f[k] = b; });
     })).then(function () {
-      return aBase64(base + 'assets/tamizaje/caduceo.png').catch(function () { return ''; });
-    }).then(function (cad) {
-      return { fuentes: f, caduceo: cad, cpais: '', sociem: '' };
+      var opc = function (u) { return aBase64(base + u).catch(function () { return ''; }); };
+      return Promise.all([opc('assets/tamizaje/caduceo.png'), opc('assets/logos/pdf/CPAIS.png'), opc('assets/logos/pdf/logo_SOCIEM-UNA.png')]);
+    }).then(function (img) {
+      return { fuentes: f, caduceo: img[0], cpais: img[1], sociem: img[2] };
     }).catch(function (e) { recursos = null; throw e; });
     return recursos;
+  }
+
+  function logos(doc, R, x, y, alto, sep) {
+    var lx = x;
+    [R.cpais, R.sociem].forEach(function (b) {
+      if (!b) return;
+      doc.addImage('data:image/png;base64,' + b, 'PNG', lx, y, alto, alto, undefined, 'FAST');
+      lx += alto + sep;
+    });
   }
 
   function nuevoDoc(R) {
@@ -79,7 +89,7 @@
   var conU = function (v, u) { return vacio(v) ? '' : v + ' ' + u; };
   var ITS = { '': '', NR: 'No reactivo', R: 'Reactivo', IND: 'Indeterminado' };
 
-  // ======================= PÁGINA 1 · FICHA DE CONTROL =======================
+  // ======================= PÁGINA 1, FICHA DE CONTROL =======================
   // Plantilla 495×720 px → A4 210×297 mm
   var X = function (px) { return px * 210 / 495; };
   var Y = function (py) { return py * 297 / 720; };
@@ -136,10 +146,15 @@
     });
   }
 
-  function paginaFicha(doc, r, ev) {
+  function paginaFicha(doc, R, r, ev) {
     fondoRosado(doc);
     relleno(doc, '#FFFFFF');
     doc.roundedRect(X(20), Y(33), X(478) - X(20), Y(641) - Y(33), 4.5, 4.5, 'F');
+
+    // Encabezado institucional y logos
+    fuente(doc, 'medium', 5.6); tinta(doc, '#8A6A7A');
+    doc.text('CAMPAÑA DE SALUD E INTERVENCIÓN SOCIAL 2026', X(52), Y(55), { charSpace: 0.45 });
+    logos(doc, R, X(456) - 33.5, Y(44), 15.5, 2.5);
 
     // Título
     fuente(doc, 'bold', 31); tinta(doc, '#0D0D0D');
@@ -154,7 +169,7 @@
     fuente(doc, 'semibold', 9.5); tinta(doc, '#111111');
     doc.text(recortar(doc, r.nombre, X(292) - X(116)), X(116), Y(130) + 0.3, { baseline: 'middle' });
     doc.text(f, X(366), Y(130) + 0.3, { baseline: 'middle' });
-    var sub = [r.edad ? r.edad + ' años' : '', r.sexo === 'F' ? 'Femenino' : r.sexo === 'M' ? 'Masculino' : '', r.dni ? 'DNI ' + r.dni : ''].filter(Boolean).join(' · ');
+    var sub = [r.edad ? r.edad + ' años' : '', r.sexo === 'F' ? 'Femenino' : r.sexo === 'M' ? 'Masculino' : '', r.dni ? 'DNI ' + r.dni : ''].filter(Boolean).join(', ');
     if (sub) { fuente(doc, 'normal', 6.8); tinta(doc, '#555555'); doc.text(sub, X(116), Y(146)); }
 
     // Signos vitales
@@ -166,10 +181,8 @@
     ]);
     pastilla(doc, X(300), Y(161), X(452) - X(300), Y(178) - Y(161), '#FBD0E4', 'Notas', 6.4, 0.6);
     var nSV = [];
-    [['Presión', ev.pa], ['F. cardiaca', ev.fc], ['Temperatura', ev.temp], ['Saturación', ev.sat]].forEach(function (p) {
-      if (p[1]) nSV.push({ t: p[0] + ': ' + p[1], rojo: true });
-    });
-    if (!nSV.length && (r.pas || r.fc || r.temp || r.sat)) nSV.push({ t: 'Signos vitales dentro de lo esperado.' });
+    [ev.pa, ev.fc, ev.temp, ev.sat].forEach(function (t) { if (t) nSV.push({ t: t, rojo: true }); });
+    if (!nSV.length && (r.pas || r.fc || r.temp || r.sat)) nSV.push({ t: 'Signos vitales dentro de parámetros normales.' });
     recuadroNotas(doc, 303, 190, 452, 283, nSV);
 
     // Glucosa
@@ -179,7 +192,8 @@
       { fecha: f, concepto: 'Glucosa', valor: r.glucosa ? r.glucosa + ' mg/dL' : '', alerta: ev.glu },
     ]);
     var nG = [];
-    if (r.glucosa) nG.push({ t: 'Toma ' + (r.glucosaTipo === 'ayunas' ? 'en ayunas.' : 'casual (sin ayuno).') });
+    if (r.glucosa) nG.push({ t: r.glucosaTipo === 'ayunas' ? 'Medición capilar en ayunas.' : 'Medición capilar casual (sin ayuno).' });
+    if (r.glucosa && !ev.glu) nG.push({ t: 'Valor dentro de parámetros normales.' });
     if (ev.glu) nG.push({ t: ev.glu, rojo: true });
     recuadroNotas(doc, 305, 338, 454, 386, nG);
 
@@ -192,32 +206,35 @@
     ]);
     var nI = [];
     var hizoITS = r.vih || r.sifilis || r.hepb;
-    if (hizoITS) nI.push({ t: 'Consentimiento informado: ' + (r.consentimiento ? 'sí.' : 'no.') });
-    if (r.vih === 'R' || r.sifilis === 'R' || r.hepb === 'R') nI.push({ t: 'Prueba rápida reactiva: consejería y prueba confirmatoria.', rojo: true });
-    else if (hizoITS) nI.push({ t: 'Prueba rápida de tamizaje.' });
+    if (hizoITS) nI.push({ t: 'Pruebas rápidas realizadas con consentimiento informado' + (r.consentimiento ? ' otorgado.' : ' no registrado.') });
+    if (r.vih === 'R' || r.sifilis === 'R' || r.hepb === 'R') nI.push({ t: 'Resultado reactivo: se brindó consejería y se indica prueba confirmatoria en un establecimiento de salud.', rojo: true });
+    else if (r.vih === 'IND' || r.sifilis === 'IND' || r.hepb === 'IND') nI.push({ t: 'Resultado indeterminado: se recomienda repetir la prueba.', rojo: true });
+    else if (hizoITS) nI.push({ t: 'Resultados no reactivos en las pruebas realizadas.' });
     recuadroNotas(doc, 307, 437, 456, 519, nI);
 
-    // Observaciones y derivación (espacio libre inferior de la plantilla)
-    var y = Y(552);
+    // Observaciones, referencia y pie (espacio libre inferior de la plantilla)
+    var y = Y(548);
     if (r.notas) {
       fuente(doc, 'semibold', 7); tinta(doc, '#111111'); doc.text('Observaciones:', X(46), y);
       fuente(doc, 'normal', 7); tinta(doc, '#222222');
-      doc.splitTextToSize(String(r.notas), X(456) - X(46) - 22).slice(0, 4).forEach(function (seg, i) {
-        doc.text(seg, X(46) + 21, y + i * 3.2);
-      });
-      y += Math.min(4, doc.splitTextToSize(String(r.notas), X(456) - X(46) - 22).length) * 3.2 + 1.5;
+      var obs = doc.splitTextToSize(String(r.notas), X(456) - X(46) - 22).slice(0, 4);
+      obs.forEach(function (seg, i) { doc.text(seg, X(46) + 21, y + i * 3.2); });
+      y += obs.length * 3.2 + 1.5;
     }
     if (r.derivado) {
-      fuente(doc, 'semibold', 7.4); tinta(doc, '#C62828');
-      doc.text('Derivado a: ' + (r.derivadoA || 'establecimiento de salud'), X(46), y + 1);
+      fuente(doc, 'semibold', 7.2); tinta(doc, '#C62828');
+      doc.text('Referencia: ' + (r.derivadoA || 'establecimiento de salud'), X(46), y + 1);
     }
-    fuente(doc, 'normal', 6); tinta(doc, '#8A8A8A');
-    doc.text(['N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar, r.brigadista ? 'Brigadista: ' + r.brigadista : '']
-      .filter(Boolean).join('  ·  '), X(46), Y(626));
-    doc.text('CPAIS · SOCIEM-UNA', X(456), Y(626), { align: 'right' });
+    trazo(doc, '#D9C7D0'); doc.setLineWidth(0.2);
+    doc.line(X(46), Y(606), X(456), Y(606));
+    fuente(doc, 'normal', 6); tinta(doc, '#6E6E6E');
+    doc.text(['Ficha N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar].filter(Boolean).join(', '), X(46), Y(616));
+    if (r.brigadista) doc.text('Responsable de la atención: ' + r.brigadista, X(456), Y(616), { align: 'right' });
+    fuente(doc, 'italic', 5.4); tinta(doc, '#8A8A8A');
+    doc.text('Resultados de tamizaje con fines de orientación; no constituyen diagnóstico. Saturación referida a la altitud de Puno (3800 m s. n. m.).', X(46), Y(627));
   }
 
-  // ======================= PÁGINA 2 · TARJETAS =======================
+  // ======================= PÁGINA 2, TARJETAS =======================
   // Tarjeta de la plantilla: 218×291 px → 89×122 mm (0,4083 mm/px)
   var K = 89 / 218;
 
@@ -256,11 +273,13 @@
       }
     });
     if (r.derivado) {
-      fuente(doc, 'semibold', 6.4); tinta(doc, '#C62828');
-      doc.splitTextToSize('Acudir a: ' + (r.derivadoA || 'establecimiento de salud'), W - 8).slice(0, 2).forEach(function (s, i) {
-        doc.text(s, ox + 4, oy + H - 9 + i * 3);
+      fuente(doc, 'semibold', 6.2); tinta(doc, '#C62828');
+      doc.splitTextToSize('Referencia: ' + (r.derivadoA || 'establecimiento de salud'), W - 8).slice(0, 2).forEach(function (s, i) {
+        doc.text(s, ox + 4, oy + H - 18.5 + i * 3);
       });
     }
+    var n = (R.cpais ? 1 : 0) + (R.sociem ? 1 : 0), al = 9;
+    logos(doc, R, ox + W / 2 - (n * al + (n - 1) * 2) / 2, oy + H - 13, al, 2);
   }
 
   function paginaTarjetas(doc, R, r, ev) {
@@ -286,8 +305,8 @@
     return preparar().then(function (R) {
       var doc = nuevoDoc(R);
       var ev = r.interp || {};
-      doc.setProperties({ title: 'Ficha de control · ' + (r.nombre || ''), author: 'CPAIS · SOCIEM-UNA', creator: 'sociemunapuno.com/#/tamizaje' });
-      paginaFicha(doc, r, ev);
+      doc.setProperties({ title: 'Ficha de control, ' + (r.nombre || ''), author: 'CPAIS, SOCIEM-UNA', creator: 'sociemunapuno.com/#/tamizaje' });
+      paginaFicha(doc, R, r, ev);
       doc.addPage();
       paginaTarjetas(doc, R, r, ev);
       return doc;

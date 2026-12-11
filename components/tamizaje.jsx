@@ -1,4 +1,4 @@
-// ============ Tamizaje · Campaña de Salud CPAIS ============
+// ============ Tamizaje, Campaña de Salud CPAIS ============
 // App de campo para las campañas: signos vitales, glucosa capilar y pruebas
 // rápidas de ITS. Todo se guarda en ESTE dispositivo (localStorage) y no
 // viaja a ningún servidor: funciona sin internet y no depende de la planilla.
@@ -17,8 +17,8 @@ const TZ_DEL = 'sociem_tamizaje_borrados';
 const TZ_SYNC_CLAVE = 'cpais-3de520';
 const TZ_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzBGdPcCt6Qdizgu5bSfMyt1R2G0sk7dsW-JTSlxnwriidVSrjmKStRRPHRAFrKFH6f/exec';
 const TZ_JORNADAS = [
-  { id: 'c1', corto: '1ra campaña', label: '1ra campaña · vie 11 dic', fecha: '2026-12-11' },
-  { id: 'c2', corto: '2da campaña', label: '2da campaña · sáb 12 dic', fecha: '2026-12-12' },
+  { id: 'c1', corto: '1ra campaña', label: '1ra campaña, vie 11 dic', fecha: '2026-12-11' },
+  { id: 'c2', corto: '2da campaña', label: '2da campaña, sáb 12 dic', fecha: '2026-12-12' },
   { id: 'practica', corto: 'Práctica', label: 'Práctica / prueba', fecha: '' },
 ];
 const tzJornada = (id) => TZ_JORNADAS.find(j => j.id === id) || TZ_JORNADAS[2];
@@ -55,50 +55,50 @@ const tzR = (nivel, texto) => ({ nivel, texto });
 const tzEvalPA = (s, d) => {
   s = tzNum(s); d = tzNum(d);
   if (s === null || d === null) return null;
-  if (s >= 180 || d >= 120) return tzR('urgente', 'Crisis hipertensiva · derivar de inmediato');
-  if (s >= 140 || d >= 90) return tzR('alto', 'Presión alta (≥140/90) · derivar a evaluación');
-  if (s < 90 || d < 60) return tzR('leve', 'Presión baja · preguntar síntomas');
-  if (s >= 120 || d >= 80) return tzR('leve', 'Normal-alta · consejería y control');
+  if (s >= 180 || d >= 120) return tzR('urgente', 'Crisis hipertensiva. Requiere referencia inmediata.');
+  if (s >= 140 || d >= 90) return tzR('alto', 'Presión arterial elevada (140/90 mmHg o más). Se recomienda evaluación médica.');
+  if (s < 90 || d < 60) return tzR('leve', 'Presión arterial baja. Indagar síntomas asociados.');
+  if (s >= 120 || d >= 80) return tzR('leve', 'Presión arterial normal alta. Se recomienda control periódico.');
   return tzR('ok', 'Normal');
 };
 const tzEvalFC = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 40) return tzR('alto', 'Bradicardia marcada · derivar');
-  if (v > 130) return tzR('alto', 'Taquicardia marcada · derivar');
-  if (v < 60) return tzR('leve', 'Bradicardia (normal en deportistas)');
-  if (v > 100) return tzR('leve', 'Taquicardia · repetir en reposo');
+  if (v < 40) return tzR('alto', 'Bradicardia marcada. Se recomienda evaluación médica.');
+  if (v > 130) return tzR('alto', 'Taquicardia marcada. Se recomienda evaluación médica.');
+  if (v < 60) return tzR('leve', 'Bradicardia (puede ser fisiológica en deportistas).');
+  if (v > 100) return tzR('leve', 'Taquicardia. Repetir la medición en reposo.');
   return tzR('ok', 'Normal');
 };
 const tzEvalTemp = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v >= 39.5) return tzR('alto', 'Fiebre alta · derivar');
-  if (v >= 38) return tzR('alto', 'Fiebre');
-  if (v >= 37.5) return tzR('leve', 'Febrícula');
-  if (v < 35) return tzR('alto', 'Hipotermia');
+  if (v >= 39.5) return tzR('alto', 'Fiebre alta. Se recomienda evaluación médica.');
+  if (v >= 38) return tzR('alto', 'Fiebre.');
+  if (v >= 37.5) return tzR('leve', 'Febrícula.');
+  if (v < 35) return tzR('alto', 'Hipotermia. Se recomienda evaluación médica.');
   return tzR('ok', 'Normal');
 };
 const tzEvalSat = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 85) return tzR('alto', 'Saturación baja · derivar');
-  if (v < 88) return tzR('leve', 'Algo baja para la altura · repetir');
-  return tzR('ok', 'Normal para la altura');
+  if (v < 85) return tzR('alto', 'Saturación baja para la altitud. Se recomienda evaluación médica.');
+  if (v < 88) return tzR('leve', 'Saturación limítrofe para la altitud. Repetir la medición.');
+  return tzR('ok', 'Normal para la altitud');
 };
 const tzEvalGlu = (v, tipo) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 54) return tzR('urgente', 'Hipoglucemia severa · dar azúcar y derivar');
-  if (v < 70) return tzR('alto', 'Hipoglucemia · dar azúcar y repetir');
+  if (v < 54) return tzR('urgente', 'Hipoglucemia severa. Administrar glucosa y referir.');
+  if (v < 70) return tzR('alto', 'Hipoglucemia. Administrar glucosa y repetir la medición.');
   if (tipo === 'ayunas') {
-    if (v >= 126) return tzR('alto', 'Sospecha de diabetes · derivar para confirmar');
-    if (v >= 100) return tzR('leve', 'Glucosa alterada en ayunas · control');
+    if (v >= 126) return tzR('alto', 'Valor sugestivo de diabetes. Se recomienda prueba confirmatoria.');
+    if (v >= 100) return tzR('leve', 'Glucosa alterada en ayunas. Se recomienda control.');
   } else {
-    if (v >= 200) return tzR('alto', 'Sospecha de diabetes · derivar para confirmar');
-    if (v >= 140) return tzR('leve', 'Elevada · repetir en ayunas');
+    if (v >= 200) return tzR('alto', 'Valor sugestivo de diabetes. Se recomienda prueba confirmatoria.');
+    if (v >= 140) return tzR('leve', 'Glucosa elevada. Se recomienda control en ayunas.');
   }
   return tzR('ok', 'Normal');
 };
 const tzEvalITS = (v) => {
-  if (v === 'R') return tzR('alto', 'Reactivo · consejería y prueba confirmatoria');
-  if (v === 'IND') return tzR('leve', 'Indeterminado · repetir prueba');
+  if (v === 'R') return tzR('alto', 'Reactivo. Requiere consejería y prueba confirmatoria.');
+  if (v === 'IND') return tzR('leve', 'Indeterminado. Repetir la prueba.');
   if (v === 'NR') return tzR('ok', 'No reactivo');
   return null;
 };
@@ -170,7 +170,7 @@ const tzCargarPdf = () => {
   if (window.tzPdf) return Promise.resolve();
   if (!tzPdfCarga) {
     tzPdfCarga = tzCargarScript('vendor/jspdf.umd.min.js?v=252')
-      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210g'))
+      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210h'))
       .catch(e => { tzPdfCarga = null; throw e; });
   }
   return tzPdfCarga;
@@ -375,7 +375,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
 
   React.useEffect(() => {
     const prev = document.title;
-    document.title = 'Tamizaje · Campaña de Salud · SOCIEM-UNA';
+    document.title = 'Tamizaje, Campaña de Salud, SOCIEM-UNA';
     tzCargarPdf().catch(() => {}); // precargar para generar PDF sin esperas
     return () => { document.title = prev; };
   }, []);
@@ -418,7 +418,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
         return enviados.get(r.id) === r.actualizado ? { ...r, syncAt: r.actualizado, pdf } : (pdf !== r.pdf ? { ...r, pdf } : r);
       }));
       setBorrados(prev => prev.filter(id => del.indexOf(id) < 0));
-      setSync({ estado: 'ok', msg: 'PDF listos · ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
+      setSync({ estado: 'ok', msg: 'PDF listos, ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
       enviando.current = false;
       if (lote.length === 3 || del.length === 100) setTimeout(() => sincronizar(), 800);
     } catch (err) {
@@ -514,7 +514,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
           <img src={LOGO_URL} alt="SOCIEM-UNA" />
         </a>
         <div className="tz-top-txt">
-          <span className="tz-kicker">Campaña de Salud · CPAIS</span>
+          <span className="tz-kicker">Campaña de Salud, CPAIS</span>
           <h1 className="tz-h1">Tamizaje</h1>
         </div>
         {puedeSync && (
@@ -583,7 +583,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
                     <span className="tz-item-num">{r.num}</span>
                     <div className="tz-item-nom">
                       <b>{r.nombre}</b>
-                      <small>{[r.edad && r.edad + ' a', r.sexo, tzFechaHora(r.creado), filtroJ !== 'actual' && tzJornada(r.jornada).corto].filter(Boolean).join(' · ')}</small>
+                      <small>{[r.edad && r.edad + ' a', r.sexo, tzFechaHora(r.creado), filtroJ !== 'actual' && tzJornada(r.jornada).corto].filter(Boolean).join(', ')}</small>
                     </div>
                     {r.derivado && <span className="tz-chip tz-alto">Derivado</span>}
                     {tzPendiente(r) && <span className="tz-chip tz-leve" title="Aún no se envía">☁ pendiente</span>}
@@ -615,7 +615,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
             <section className="tz-card">
               <h3 className="tz-h3">{tzJornada(cfg.jornada).label}</h3>
               <div className="tz-kpis">
-                <div className="tz-kpi"><b>{resJ.total}</b><span>Atendidos</span><small>{resJ.f} F · {resJ.m} M</small></div>
+                <div className="tz-kpi"><b>{resJ.total}</b><span>Atendidos</span><small>{resJ.f} F, {resJ.m} M</small></div>
                 <div className="tz-kpi"><b>{resJ.paAlta}</b><span>Presión alta</span><small>de {resJ.conPA} tomadas</small></div>
                 <div className="tz-kpi"><b>{resJ.gluAlta}</b><span>Glucosa alterada</span><small>de {resJ.conGlu} tomadas</small></div>
                 <div className="tz-kpi"><b>{resJ.derivados}</b><span>Derivados</span></div>
