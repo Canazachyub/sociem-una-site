@@ -192,3 +192,9 @@
 .tzp-tabla em { font-style: normal; font-size: 9pt; color: #b71c1c; }
 .tzp-notas { min-height: 30mm; border: 1px solid #333; border-radius: 3mm; padding: 3mm; white-space: pre-wrap; }
 .tzp-firma { display: flex; justify-content: space-between; margin-top: 8mm; font-size: 9pt; color: #444; }
+
+/* Estado de sincronización (cabecera) */
+.tz-sync { min-width: 44px; height: 44px; padding: 0 10px; border-radius: var(--r-full); cursor: pointer;
+  border: 1px solid var(--tz-ok); background: transparent; color: var(--tz-ok); font: 700 14px var(--font-sans); }
+.tz-sync.pend, .tz-sync.tz-sync-offline { border-color: var(--tz-leve); color: var(--tz-leve); }
+.tz-sync.tz-sync-error { border-color: var(--tz-alto); color: var(--tz-alto); }

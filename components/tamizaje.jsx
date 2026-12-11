@@ -4,10 +4,17 @@
 // viaja a ningún servidor: funciona sin internet y no depende de la planilla.
 // Al final del día se exporta a Excel (CSV) o a un respaldo .json; los
 // respaldos de varios celulares se fusionan importándolos en uno solo.
+// Además, si hay dirección y clave de sincronización, cada registro se envía
+// a una hoja de Google (backend/Tamizaje.gs) en cuanto hay internet; el
+// celular sigue siendo la copia principal y la cola se reintenta sola.
 // Prefijo de globales: tz* / Tz*.
 
 const TZ_KEY = 'sociem_tamizaje_v1';
 const TZ_CFG = 'sociem_tamizaje_cfg';
+const TZ_DEL = 'sociem_tamizaje_borrados';
+// Web App de backend/Tamizaje.gs. Vacío = cada celular pega la dirección en
+// "Sincronizar con Google Sheets".
+const TZ_SYNC_URL = '';
 const TZ_JORNADAS = [
   { id: 'c1', corto: '1ra campaña', label: '1ra campaña · vie 11 dic', fecha: '2026-12-11' },
   { id: 'c2', corto: '2da campaña', label: '2da campaña · sáb 12 dic', fecha: '2026-12-12' },
@@ -136,6 +143,14 @@ const tzVacio = (cfg) => ({
   vih: '', sifilis: '', hepb: '',
   notas: '', derivado: false, derivadoA: '',
 });
+
+// Registro tal como llega a la hoja: los datos crudos más las alertas en texto.
+const tzParaHoja = (r) => ({
+  ...r,
+  jornada: tzJornada(r.jornada).corto,
+  alertas: tzEvaluar(r).filter(e => e.nivel !== 'ok').map(e => e.campo + ': ' + e.texto).join(' | '),
+});
+const tzPendiente = (r) => r.syncAt !== r.actualizado;
 
 // ---------- Exportar / importar ----------
 const tzDescargar = (nombre, contenido, tipo) => {
@@ -475,6 +490,16 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   const [q, setQ] = React.useState('');
   const [filtroJ, setFiltroJ] = React.useState('actual');
   const fileRef = React.useRef(null);
+  // Sincronización con la hoja
+  const [borrados, setBorrados] = React.useState(() => { const v = tzLeer(TZ_DEL, []); return Array.isArray(v) ? v : []; });
+  const [sync, setSync] = React.useState({ estado: '', msg: '' });
+  const regsRef = React.useRef(regs); regsRef.current = regs;
+  const borradosRef = React.useRef(borrados); borradosRef.current = borrados;
+  const cfgRef = React.useRef(cfg); cfgRef.current = cfg;
+  const enviando = React.useRef(false);
+  const syncUrl = (cfg.syncUrl || TZ_SYNC_URL || '').trim();
+  const puedeSync = !!(syncUrl && (cfg.clave || '').trim());
+  const pendientes = regs.filter(tzPendiente).length;
 
   React.useEffect(() => {
     const prev = document.title;
@@ -485,12 +510,70 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     setFallo(tzEscribir(TZ_KEY, regs) ? '' : 'No se pudo guardar en este dispositivo (memoria llena o navegación privada). Exporta ya los datos.');
   }, [regs]);
   React.useEffect(() => { tzEscribir(TZ_CFG, cfg); }, [cfg]);
+  React.useEffect(() => { tzEscribir(TZ_DEL, borrados); }, [borrados]);
+
+  // Envía la cola (lotes de 40) a la hoja. Solo marca como sincronizada la
+  // versión que se envió: si se editó mientras tanto, queda pendiente.
+  const sincronizar = async (manual) => {
+    if (enviando.current) return;
+    const c = cfgRef.current;
+    const url = (c.syncUrl || TZ_SYNC_URL || '').trim(), clave = (c.clave || '').trim();
+    if (!url || !clave) { if (manual) setSync({ estado: 'error', msg: 'Falta la dirección o la clave de sincronización.' }); return; }
+    if (!navigator.onLine) { setSync({ estado: 'offline', msg: 'Sin internet: se enviará cuando vuelva la señal.' }); return; }
+    const lote = regsRef.current.filter(tzPendiente).slice(0, 40);
+    const del = borradosRef.current.slice(0, 100);
+    if (!lote.length && !del.length) { setSync({ estado: 'ok', msg: 'Todo está en la hoja.' }); return; }
+    enviando.current = true;
+    setSync({ estado: 'enviando', msg: 'Enviando ' + (lote.length || del.length) + '…' });
+    try {
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ clave, registros: lote.map(tzParaHoja), eliminar: del }) });
+      let data;
+      try { data = await res.json(); } catch (e) { throw new Error('la hoja no respondió bien (¿está desplegada y con espacio?)'); }
+      if (!data.ok) throw new Error(data.error || 'error de la hoja');
+      const enviados = new Map(lote.map(r => [r.id, r.actualizado]));
+      setRegs(prev => prev.map(r => enviados.get(r.id) === r.actualizado ? { ...r, syncAt: r.actualizado } : r));
+      setBorrados(prev => prev.filter(id => del.indexOf(id) < 0));
+      setSync({ estado: 'ok', msg: 'En la hoja · ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
+      enviando.current = false;
+      if (lote.length === 40 || del.length === 100) setTimeout(() => sincronizar(), 800);
+    } catch (err) {
+      enviando.current = false;
+      setSync({ estado: 'error', msg: 'No se pudo enviar: ' + (err && err.message || err) + '. Se reintentará.' });
+    }
+  };
+  // Automático: poco después de cada cambio, cada minuto y al volver la señal.
+  React.useEffect(() => {
+    if (!puedeSync || (!pendientes && !borrados.length)) return;
+    const t = setTimeout(() => sincronizar(), 2500);
+    return () => clearTimeout(t);
+  }, [puedeSync, pendientes, borrados.length, regs]);
+  React.useEffect(() => {
+    if (!puedeSync) return;
+    const i = setInterval(() => sincronizar(), 60000);
+    const on = () => sincronizar();
+    window.addEventListener('online', on);
+    return () => { clearInterval(i); window.removeEventListener('online', on); };
+  }, [puedeSync]);
+  const probarConexion = async () => {
+    if (!syncUrl) { setSync({ estado: 'error', msg: 'Pega primero la dirección de la hoja.' }); return; }
+    setSync({ estado: 'enviando', msg: 'Probando…' });
+    try {
+      const res = await fetch(syncUrl + (syncUrl.indexOf('?') < 0 ? '?' : '&') + 'ping=1');
+      const data = await res.json();
+      if (!data.ok || data.app !== 'sociem-tamizaje') throw new Error('esa dirección no es la hoja de tamizaje');
+      setSync({ estado: 'ok', msg: 'Conexión correcta con la hoja "' + data.hoja + '".' });
+      if (cfgRef.current.clave) sincronizar(true);
+    } catch (e) {
+      setSync({ estado: 'error', msg: 'No se pudo conectar: ' + (e && e.message || e) });
+    }
+  };
   // Avisar antes de cerrar si hay datos sin exportar.
   React.useEffect(() => {
-    const h = (e) => { if (regs.length && !cfg.exportado) { e.preventDefault(); e.returnValue = ''; } };
+    // Con la sincronización al día ya hay copia fuera del celular.
+    const h = (e) => { if (regs.length && !cfg.exportado && (!puedeSync || pendientes)) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
-  }, [regs.length, cfg.exportado]);
+  }, [regs.length, cfg.exportado, puedeSync, pendientes]);
   // Imprimir: montar el portal, dejar que pinte y abrir el diálogo.
   React.useEffect(() => {
     if (!print) return;
@@ -530,8 +613,9 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const eliminar = (r) => {
-    if (!window.confirm('¿Eliminar el registro de ' + r.nombre + '? No se puede deshacer.')) return;
+    if (!window.confirm('¿Eliminar el registro de ' + r.nombre + '?' + (r.syncAt ? ' También se borrará de la hoja.' : '') + ' No se puede deshacer.')) return;
     setRegs(prev => prev.filter(x => x.id !== r.id));
+    if (r.syncAt) setBorrados(prev => prev.concat(r.id));
   };
   const editar = (r) => { setEdit(r); setVista('nuevo'); window.scrollTo({ top: 0 }); };
 
@@ -568,7 +652,10 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   };
   const borrarTodo = () => {
     if (!regs.length) return;
-    if (!window.confirm('¿Borrar los ' + regs.length + ' registros de ESTE dispositivo? Hazlo solo después de exportar. No se puede deshacer.')) return;
+    const aviso = pendientes
+      ? pendientes + ' registros AÚN NO llegaron a la hoja y se perderán si no los exportaste. '
+      : (puedeSync ? 'Todos ya están en la hoja; esto solo los quita de este celular. ' : '');
+    if (!window.confirm(aviso + '¿Borrar los ' + regs.length + ' registros de ESTE dispositivo? No se puede deshacer.')) return;
     setRegs([]);
   };
 
@@ -608,6 +695,12 @@ const TamizajePage = ({ theme, toggleTheme }) => {
           <span className="tz-kicker">Campaña de Salud · CPAIS</span>
           <h1 className="tz-h1">Tamizaje</h1>
         </div>
+        {puedeSync && (
+          <button type="button" className={'tz-sync tz-sync-' + (sync.estado || 'ok') + (pendientes ? ' pend' : '')}
+            onClick={() => sincronizar(true)} title={sync.msg || 'Sincronizar ahora'}>
+            {sync.estado === 'enviando' ? '⟳' : pendientes ? '☁ ' + pendientes : '☁ ✓'}
+          </button>
+        )}
         <button type="button" className="tz-icono" onClick={toggleTheme} aria-label="Cambiar tema claro u oscuro"
           title={theme === 'dark' ? 'Modo claro (mejor al sol)' : 'Modo oscuro'}>
           {theme === 'dark' ? '☀' : '☾'}
@@ -671,6 +764,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
                       <small>{[r.edad && r.edad + ' a', r.sexo, tzFechaHora(r.creado), filtroJ !== 'actual' && tzJornada(r.jornada).corto].filter(Boolean).join(' · ')}</small>
                     </div>
                     {r.derivado && <span className="tz-chip tz-alto">Derivado</span>}
+                    {puedeSync && tzPendiente(r) && <span className="tz-chip tz-leve" title="Aún no llegó a la hoja">☁ pendiente</span>}
                   </div>
                   <div className="tz-item-vals">
                     {tzPA(r) && <span>PA {r.pas}/{r.pad}</span>}
@@ -708,6 +802,27 @@ const TamizajePage = ({ theme, toggleTheme }) => {
                 <thead><tr><th>Prueba rápida</th><th>Realizadas</th><th>Reactivas</th></tr></thead>
                 <tbody>{resJ.its.map(t => <tr key={t.k}><td>{t.label}</td><td>{t.hechas}</td><td>{t.reactivas}</td></tr>)}</tbody>
               </table>
+            </section>
+
+            <section className="tz-card">
+              <h3 className="tz-h3">Sincronizar con Google Sheets</h3>
+              <p className="tz-p">Cada paciente se guarda primero en este celular y, si hay internet, se envía solo a la hoja de la campaña. Sin señal, queda en cola y se envía al volver.</p>
+              {!TZ_SYNC_URL && (
+                <label className="tz-campo">
+                  <span className="tz-lbl">Dirección de la hoja (te la pasa la coordinación)</span>
+                  <input type="text" value={cfg.syncUrl || ''} onChange={e => setC('syncUrl', e.target.value.trim())} placeholder="https://script.google.com/macros/s/…/exec" />
+                </label>
+              )}
+              <label className="tz-campo">
+                <span className="tz-lbl">Clave de la campaña</span>
+                <input type="text" autoComplete="off" value={cfg.clave || ''} onChange={e => setC('clave', e.target.value)} placeholder="La da la coordinación" />
+              </label>
+              {sync.msg && <div className={'tz-alerta tz-' + (sync.estado === 'error' ? 'alto' : sync.estado === 'offline' ? 'leve' : 'ok')}>{sync.msg}</div>}
+              <p className="tz-p" style={{ marginTop: 10 }}>{puedeSync ? (pendientes ? pendientes + ' pendientes de enviar.' : 'Nada pendiente.') : 'Sincronización desactivada: falta la dirección o la clave.'}</p>
+              <div className="tz-botones">
+                <button type="button" className="tz-btn tz-btn-sec" onClick={probarConexion}>Probar conexión</button>
+                <button type="button" className="tz-btn tz-btn-pri" disabled={!puedeSync} onClick={() => sincronizar(true)}>Enviar ahora</button>
+              </div>
             </section>
 
             <section className="tz-card">
