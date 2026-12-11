@@ -2,8 +2,7 @@
 // App de campo para las campañas: signos vitales, glucosa capilar y pruebas
 // rápidas de ITS. Todo se guarda en ESTE dispositivo (localStorage) y no
 // viaja a ningún servidor: funciona sin internet y no depende de la planilla.
-// Al final del día se exporta a Excel (CSV) o a un respaldo .json; los
-// respaldos de varios celulares se fusionan importándolos en uno solo.
+// Opcionalmente se descarga a Excel (CSV).
 // Además, si hay dirección y clave de sincronización, cada registro se envía
 // a una hoja de Google (backend/Tamizaje.gs) en cuanto hay internet; el
 // celular sigue siendo la copia principal y la cola se reintenta sola.
@@ -155,7 +154,7 @@ const tzParaHoja = (r) => ({
 });
 const tzPendiente = (r) => r.syncAt !== r.actualizado;
 
-// ---------- Exportar / importar ----------
+// ---------- Exportar ----------
 const tzDescargar = (nombre, contenido, tipo) => {
   const blob = new Blob([contenido], { type: tipo });
   const url = URL.createObjectURL(blob);
@@ -186,20 +185,6 @@ const tzCSV = (regs) => {
   ]);
   return '﻿' + [cab, ...filas].map(f => f.map(tzCelda).join(';')).join('\r\n');
 };
-// Fusiona por id: gana la versión editada más recientemente.
-const tzFusionar = (actuales, entrantes) => {
-  const mapa = new Map(actuales.map(r => [r.id, r]));
-  let nuevos = 0, actualizados = 0;
-  entrantes.forEach(r => {
-    if (!r || !r.id || !r.nombre) return;
-    const prev = mapa.get(r.id);
-    if (!prev) { mapa.set(r.id, r); nuevos++; }
-    else if (String(r.actualizado || '') > String(prev.actualizado || '')) { mapa.set(r.id, r); actualizados++; }
-  });
-  const lista = Array.from(mapa.values()).sort((a, b) => String(a.creado).localeCompare(String(b.creado)));
-  return { lista, nuevos, actualizados };
-};
-
 // ---------- Piezas de UI ----------
 const TzChip = ({ ev, corto }) => {
   if (!ev) return null;
@@ -492,7 +477,6 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   const [print, setPrint] = React.useState(null);
   const [q, setQ] = React.useState('');
   const [filtroJ, setFiltroJ] = React.useState('actual');
-  const fileRef = React.useRef(null);
   // Sincronización con la hoja
   const [borrados, setBorrados] = React.useState(() => { const v = tzLeer(TZ_DEL, []); return Array.isArray(v) ? v : []; });
   const [sync, setSync] = React.useState({ estado: '', msg: '' });
@@ -614,32 +598,6 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     if (!lista.length) return;
     tzDescargar('tamizaje-sociem-' + sufijo + '-' + tzHoy() + '.csv', tzCSV(lista), 'text/csv;charset=utf-8');
     setCfg(p => ({ ...p, exportado: true }));
-  };
-  const exportarJSON = () => {
-    const quien = (cfg.brigadista || 'dispositivo').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30);
-    tzDescargar('respaldo-tamizaje-' + quien + '-' + tzHoy() + '.json',
-      JSON.stringify({ app: 'sociem-tamizaje', version: 1, exportado: new Date().toISOString(), registros: regs }, null, 1),
-      'application/json');
-    setCfg(p => ({ ...p, exportado: true }));
-  };
-  const importar = (e) => {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    const fr = new FileReader();
-    fr.onload = () => {
-      try {
-        const data = JSON.parse(fr.result);
-        const lista = Array.isArray(data) ? data : data.registros;
-        if (!Array.isArray(lista)) throw new Error('formato');
-        const res = tzFusionar(regs, lista);
-        setRegs(res.lista);
-        setToast({ texto: 'Importado: ' + res.nuevos + ' nuevos, ' + res.actualizados + ' actualizados.' });
-      } catch (err) {
-        setToast({ texto: 'Ese archivo no es un respaldo de tamizaje válido.', error: true });
-      }
-    };
-    fr.readAsText(file);
   };
   const borrarTodo = () => {
     if (!regs.length) return;
@@ -806,20 +764,12 @@ const TamizajePage = ({ theme, toggleTheme }) => {
             </section>
 
             <section className="tz-card">
-              <h3 className="tz-h3">Exportar</h3>
-              <p className="tz-p">Los datos viven solo en este dispositivo. Al terminar la jornada, descarga el Excel y el respaldo, y envíalos a la coordinación de CPAIS.</p>
+              <h3 className="tz-h3">Descargar Excel (opcional)</h3>
+              <p className="tz-p">Todo ya llega a la hoja compartida. Esto es solo una copia por si la necesitas.</p>
               <div className="tz-botones">
                 <button type="button" className="tz-btn tz-btn-pri" disabled={!deJornada.length} onClick={() => exportarCSV(deJornada, cfg.jornada)}>Excel de esta jornada ({deJornada.length})</button>
                 <button type="button" className="tz-btn tz-btn-sec" disabled={!regs.length} onClick={() => exportarCSV(regs, 'todo')}>Excel de todo ({regs.length})</button>
-                <button type="button" className="tz-btn tz-btn-sec" disabled={!regs.length} onClick={exportarJSON}>Respaldo .json</button>
               </div>
-            </section>
-
-            <section className="tz-card">
-              <h3 className="tz-h3">Unir datos de varios celulares</h3>
-              <p className="tz-p">Cada brigadista descarga su <b>respaldo .json</b> y lo pasa a un solo celular o laptop. Aquí se importan uno por uno; los repetidos no se duplican.</p>
-              <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importar} />
-              <button type="button" className="tz-btn tz-btn-sec" onClick={() => fileRef.current && fileRef.current.click()}>Importar respaldo .json</button>
             </section>
 
             <section className="tz-card">
@@ -833,7 +783,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
 
             <section className="tz-card tz-card-peligro">
               <h3 className="tz-h3">Privacidad</h3>
-              <p className="tz-p">Los resultados de VIH, sífilis y hepatitis B son datos sensibles. Entrégalos en privado y, cuando la coordinación confirme que recibió el Excel, borra los datos de este dispositivo.</p>
+              <p className="tz-p">Los resultados de VIH, sífilis y hepatitis B son datos sensibles. Entrégalos en privado. Al terminar la campaña, cuando arriba diga ☁ ✓ (todo está en la hoja), puedes borrar los datos de este celular.</p>
               <button type="button" className="tz-btn tz-btn-peligro" disabled={!regs.length} onClick={borrarTodo}>Borrar todo de este dispositivo</button>
             </section>
 
