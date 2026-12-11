@@ -14,7 +14,7 @@ const TZ_CFG = 'sociem_tamizaje_cfg';
 const TZ_DEL = 'sociem_tamizaje_borrados';
 // Web App de backend/Tamizaje.gs. Vacío = cada celular pega la dirección en
 // "Sincronizar con Google Sheets".
-const TZ_SYNC_URL = '';
+const TZ_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzBGdPcCt6Qdizgu5bSfMyt1R2G0sk7dsW-JTSlxnwriidVSrjmKStRRPHRAFrKFH6f/exec';
 const TZ_JORNADAS = [
   { id: 'c1', corto: '1ra campaña', label: '1ra campaña · vie 11 dic', fecha: '2026-12-11' },
   { id: 'c2', corto: '2da campaña', label: '2da campaña · sáb 12 dic', fecha: '2026-12-12' },
