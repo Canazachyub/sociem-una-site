@@ -158,6 +158,24 @@ const tzParaHoja = (r) => ({
 });
 const tzPendiente = (r) => r.syncAt !== r.actualizado;
 
+// Generador del PDF con el formato oficial (components/tamizaje-pdf.js + jsPDF):
+// se carga solo al entrar a #/tamizaje.
+let tzPdfCarga = null;
+const tzCargarScript = (src) => new Promise((ok, no) => {
+  const el = document.createElement('script');
+  el.src = src; el.onload = ok; el.onerror = () => no(new Error('no cargó ' + src));
+  document.head.appendChild(el);
+});
+const tzCargarPdf = () => {
+  if (window.tzPdf) return Promise.resolve();
+  if (!tzPdfCarga) {
+    tzPdfCarga = tzCargarScript('vendor/jspdf.umd.min.js?v=252')
+      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210g'))
+      .catch(e => { tzPdfCarga = null; throw e; });
+  }
+  return tzPdfCarga;
+};
+
 // ---------- Piezas de UI ----------
 const TzChip = ({ ev, corto }) => {
   if (!ev) return null;
@@ -358,6 +376,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   React.useEffect(() => {
     const prev = document.title;
     document.title = 'Tamizaje · Campaña de Salud · SOCIEM-UNA';
+    tzCargarPdf().catch(() => {}); // precargar para generar PDF sin esperas
     return () => { document.title = prev; };
   }, []);
   React.useEffect(() => {
@@ -374,13 +393,21 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     const url = (c.syncUrl || TZ_SYNC_URL || '').trim(), clave = (c.clave || TZ_SYNC_CLAVE || '').trim();
     if (!url || !clave) { if (manual) setSync({ estado: 'error', msg: 'Falta la dirección o la clave de sincronización.' }); return; }
     if (!navigator.onLine) { setSync({ estado: 'offline', msg: 'Sin internet: se enviará cuando vuelva la señal.' }); return; }
-    const lote = regsRef.current.filter(tzPendiente).slice(0, 10);
+    const lote = regsRef.current.filter(tzPendiente).slice(0, 3);
     const del = borradosRef.current.slice(0, 100);
     if (!lote.length && !del.length) { setSync({ estado: 'ok', msg: 'Todo enviado y con PDF.' }); return; }
     enviando.current = true;
     setSync({ estado: 'enviando', msg: lote.length ? 'Generando PDF de ' + lote.length + '…' : 'Actualizando…' });
     try {
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ clave, registros: lote.map(tzParaHoja), eliminar: del }) });
+      // Cada paciente viaja con su ficha ya armada en el formato oficial.
+      const registros = [];
+      for (const r of lote) {
+        const h = tzParaHoja(r);
+        try { await tzCargarPdf(); h.pdfB64 = await window.tzPdf.base64({ ...r, interp: h.interp, jornadaTxt: h.jornada }); }
+        catch (e) { h.pdfB64 = ''; } // sin PDF local, la hoja arma uno simple
+        registros.push(h);
+      }
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ clave, registros, eliminar: del }) });
       let data;
       try { data = await res.json(); } catch (e) { throw new Error('la hoja no respondió bien (¿está desplegada y con espacio?)'); }
       if (!data.ok) throw new Error(data.error || 'error de la hoja');
@@ -393,7 +420,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
       setBorrados(prev => prev.filter(id => del.indexOf(id) < 0));
       setSync({ estado: 'ok', msg: 'PDF listos · ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
       enviando.current = false;
-      if (lote.length === 10 || del.length === 100) setTimeout(() => sincronizar(), 800);
+      if (lote.length === 3 || del.length === 100) setTimeout(() => sincronizar(), 800);
     } catch (err) {
       enviando.current = false;
       setSync({ estado: 'error', msg: 'No se pudo enviar: ' + (err && err.message || err) + '. Se reintentará.' });
