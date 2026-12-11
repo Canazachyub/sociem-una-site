@@ -109,40 +109,46 @@
     doc.setLineWidth(0.2);
   }
 
+  // Tabla limpia: franja rosada de encabezado, líneas suaves y filas alternas.
   function tablaFicha(doc, cab, top, altoFila, filas) {
     var cols = [46, 88, 181, 285];
-    fuente(doc, 'bold', 5.6); tinta(doc, '#111111');
-    centrado(doc, 'FECHA', X((cols[0] + cols[1]) / 2), Y(cab), 0);
-    centrado(doc, 'CONCEPTO', X((cols[1] + cols[2]) / 2), Y(cab), 0);
-    centrado(doc, 'RESULTADO', X((cols[2] + cols[3]) / 2), Y(cab), 0);
-    trazo(doc, '#2B2B2B'); doc.setLineWidth(0.22);
+    var x0 = X(cols[0]), x3 = X(cols[3]), hCab = 6;
+    var yCab = Y(top) - hCab, yFin = Y(top + filas.length * altoFila);
+    relleno(doc, '#FBD0E4'); doc.rect(x0, yCab, x3 - x0, hCab, 'F');
+    fuente(doc, 'semibold', 5.8); tinta(doc, '#5A2A43');
+    var mid = function (a, b) { return (X(a) + X(b)) / 2; };
+    centrado(doc, 'FECHA', mid(cols[0], cols[1]), yCab + hCab / 2 + 0.2, 0.35);
+    centrado(doc, 'CONCEPTO', mid(cols[1], cols[2]), yCab + hCab / 2 + 0.2, 0.35);
+    doc.text('RESULTADO', X(cols[2]) + 3, yCab + hCab / 2 + 0.2, { baseline: 'middle', charSpace: 0.35 });
     filas.forEach(function (f, i) {
-      var y0 = Y(top + i * altoFila), h = Y(altoFila);
-      for (var c = 0; c < 3; c++) doc.rect(X(cols[c]), y0, X(cols[c + 1]) - X(cols[c]), h, 'S');
-      var cy = y0 + h / 2 + 0.2;
-      fuente(doc, 'normal', 6.2); tinta(doc, '#111111');
-      if (f.fecha) centrado(doc, f.fecha, X((cols[0] + cols[1]) / 2), cy, 0);
-      centrado(doc, f.concepto, X((cols[1] + cols[2]) / 2), cy, 0);
-      if (f.valor) {
-        fuente(doc, 'semibold', 7.6); tinta(doc, f.alerta ? '#C62828' : '#111111');
-        var w = X(cols[3]) - X(cols[2]) - 3;
-        doc.text(recortar(doc, f.valor, w), X(cols[2]) + 1.8, cy, { baseline: 'middle' });
-      }
+      var y0 = Y(top + i * altoFila), h = Y(altoFila), cy = y0 + h / 2 + 0.2;
+      if (i % 2) { relleno(doc, '#FFF5F9'); doc.rect(x0, y0, x3 - x0, h, 'F'); }
+      fuente(doc, 'normal', 6.8); tinta(doc, '#7A7A7A');
+      if (f.fecha) centrado(doc, f.fecha, mid(cols[0], cols[1]), cy, 0);
+      fuente(doc, 'medium', 7.4); tinta(doc, '#1F1F1F');
+      centrado(doc, f.concepto, mid(cols[1], cols[2]), cy, 0);
+      fuente(doc, 'semibold', 8.6); tinta(doc, f.valor ? (f.alerta ? '#C62828' : '#111111') : '#B5B5B5');
+      doc.text(recortar(doc, f.valor || 'No realizado', X(cols[3]) - X(cols[2]) - 5), X(cols[2]) + 3, cy, { baseline: 'middle' });
     });
+    trazo(doc, '#EBCBDA'); doc.setLineWidth(0.2);
+    for (var i = 1; i < filas.length; i++) doc.line(x0, Y(top + i * altoFila), x3, Y(top + i * altoFila));
+    doc.line(X(cols[1]), Y(top), X(cols[1]), yFin); doc.line(X(cols[2]), Y(top), X(cols[2]), yFin);
+    trazo(doc, '#D9A8BF'); doc.setLineWidth(0.3);
+    doc.rect(x0, yCab, x3 - x0, yFin - yCab, 'S');
   }
 
   function recuadroNotas(doc, x1, y1, x2, y2, lineas) {
-    trazo(doc, '#1B1B1B'); doc.setLineWidth(0.25);
+    trazo(doc, '#D9A8BF'); doc.setLineWidth(0.3);
     doc.roundedRect(X(x1), Y(y1), X(x2) - X(x1), Y(y2) - Y(y1), 3, 3, 'S');
     if (!lineas.length) return;
-    var x = X(x1) + 2.4, y = Y(y1) + 4, ancho = X(x2) - X(x1) - 4.8, limite = Y(y2) - 2;
+    var x = X(x1) + 3, y = Y(y1) + 5, ancho = X(x2) - X(x1) - 6, limite = Y(y2) - 2;
     lineas.forEach(function (l) {
-      fuente(doc, l.negrita ? 'semibold' : 'normal', 6.6); tinta(doc, l.rojo ? '#C62828' : l.gris ? '#8A8A8A' : '#222222');
+      fuente(doc, l.rojo ? 'medium' : 'normal', 7.6); tinta(doc, l.rojo ? '#C62828' : l.gris ? '#9A9A9A' : '#2A2A2A');
       doc.splitTextToSize(l.t, ancho).forEach(function (seg) {
         if (y > limite) return;
-        doc.text(seg, x, y); y += 3.1;
+        doc.text(seg, x, y); y += 3.5;
       });
-      y += 0.8;
+      y += 1;
     });
   }
 
@@ -170,7 +176,7 @@
     doc.text(recortar(doc, r.nombre, X(292) - X(116)), X(116), Y(130) + 0.3, { baseline: 'middle' });
     doc.text(f, X(366), Y(130) + 0.3, { baseline: 'middle' });
     var sub = [r.edad ? r.edad + ' años' : '', r.sexo === 'F' ? 'Femenino' : r.sexo === 'M' ? 'Masculino' : '', r.dni ? 'DNI ' + r.dni : ''].filter(Boolean).join(', ');
-    if (sub) { fuente(doc, 'normal', 6.8); tinta(doc, '#555555'); doc.text(sub, X(116), Y(146)); }
+    if (sub) { fuente(doc, 'normal', 7.4); tinta(doc, '#6A6A6A'); doc.text(sub, X(116), Y(146)); }
 
     // Signos vitales
     tablaFicha(doc, 173, 185, 24.5, [
@@ -203,26 +209,24 @@
     var nI = lineas(r, 'nITS', hizoITS ? '' : 'No se realizaron pruebas rápidas de ITS.');
     recuadroNotas(doc, 307, 437, 456, 519, nI);
 
-    // Observaciones, referencia y pie (espacio libre inferior de la plantilla)
+    // Observaciones, referencia y pie
     var y = Y(548);
     if (r.notas) {
-      fuente(doc, 'semibold', 7); tinta(doc, '#111111'); doc.text('Observaciones:', X(46), y);
-      fuente(doc, 'normal', 7); tinta(doc, '#222222');
-      var obs = doc.splitTextToSize(String(r.notas), X(456) - X(46) - 22).slice(0, 4);
-      obs.forEach(function (seg, i) { doc.text(seg, X(46) + 21, y + i * 3.2); });
-      y += obs.length * 3.2 + 1.5;
+      fuente(doc, 'semibold', 7.6); tinta(doc, '#111111'); doc.text('Observaciones', X(46), y);
+      fuente(doc, 'normal', 7.6); tinta(doc, '#2A2A2A');
+      var obs = doc.splitTextToSize(String(r.notas), X(456) - X(46)).slice(0, 3);
+      obs.forEach(function (seg, i) { doc.text(seg, X(46), y + 4 + i * 3.5); });
+      y += 4 + obs.length * 3.5 + 1.5;
     }
     if (r.derivado) {
-      fuente(doc, 'semibold', 7.2); tinta(doc, '#C62828');
-      doc.text('Establecimiento de referencia: ' + (r.derivadoA || 'establecimiento de salud más cercano'), X(46), y + 1);
+      fuente(doc, 'semibold', 7.8); tinta(doc, '#C62828');
+      doc.text(recortar(doc, 'Referido a: ' + (r.derivadoA || 'centro de salud más cercano'), X(456) - X(46)), X(46), y + 1);
     }
-    trazo(doc, '#D9C7D0'); doc.setLineWidth(0.2);
-    doc.line(X(46), Y(606), X(456), Y(606));
-    fuente(doc, 'normal', 6); tinta(doc, '#6E6E6E');
-    doc.text(['Ficha N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar].filter(Boolean).join(', '), X(46), Y(616));
-    if (r.brigadista) doc.text('Responsable de la atención: ' + r.brigadista, X(456), Y(616), { align: 'right' });
-    fuente(doc, 'italic', 5.4); tinta(doc, '#8A8A8A');
-    doc.text('Resultados de tamizaje con fines de orientación; no constituyen diagnóstico. Saturación referida a la altitud de Puno (3800 m s. n. m.).', X(46), Y(627));
+    trazo(doc, '#EBCBDA'); doc.setLineWidth(0.2);
+    doc.line(X(46), Y(608), X(456), Y(608));
+    fuente(doc, 'normal', 6.6); tinta(doc, '#7A7A7A');
+    doc.text(['Ficha N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar].filter(Boolean).join(', '), X(46), Y(620));
+    if (r.brigadista) doc.text('Atendido por: ' + r.brigadista, X(456), Y(620), { align: 'right' });
   }
 
   // ======================= PÁGINA 2, TARJETAS =======================
@@ -265,7 +269,7 @@
     });
     if (r.derivado) {
       fuente(doc, 'semibold', 6.2); tinta(doc, '#C62828');
-      doc.splitTextToSize('Referido a: ' + (r.derivadoA || 'establecimiento de salud'), W - 8).slice(0, 2).forEach(function (s, i) {
+      doc.splitTextToSize('Referido a: ' + (r.derivadoA || 'centro de salud más cercano'), W - 8).slice(0, 2).forEach(function (s, i) {
         doc.text(s, ox + 4, oy + H - 18.5 + i * 3);
       });
     }
@@ -284,47 +288,30 @@
   }
 
   function bloqueIndicaciones(doc, R, r) {
-    var x = 12, y = 142, w = 186, ancho = w - 22, lh = 3.7;
+    var x = 12, y = 142, w = 186, ancho = w - 24, lh = 4.2;
     var items = lineas(r, 'nInd');
-    if (!items.length && !r.derivado) return y - 26;
-    fuente(doc, 'normal', 8);
+    if (!items.length) return;
+    fuente(doc, 'normal', 9);
     var partes = items.map(function (it) { return doc.splitTextToSize(it.t, ancho); });
-    var alto = 20 + partes.reduce(function (a, l) { return a + l.length * lh + 2.2; }, 0) + (r.derivado ? 8 : 0);
+    var alto = 19 + partes.reduce(function (a, l) { return a + l.length * lh + 2.4; }, 0);
     relleno(doc, '#FFFFFF'); trazo(doc, '#2A0FA0'); doc.setLineWidth(0.75);
     doc.roundedRect(x, y, w, alto, 4, 4, 'FD');
-    pastilla(doc, x + w / 2 - 42, y + 5, 84, 7, '#C5CCFA', 'INDICACIONES PARA EL PACIENTE', 6.6, 0.95, 'medium');
+    pastilla(doc, x + w / 2 - 34, y + 5, 68, 7, '#C5CCFA', 'INDICACIONES', 6.8, 1.1, 'medium');
     var cy = y + 19;
     items.forEach(function (it, i) {
-      flecha(doc, x + 6, cy - 1.1);
-      fuente(doc, it.rojo ? 'semibold' : 'normal', 8); tinta(doc, it.rojo ? '#B71C1C' : '#1B1B1B');
-      partes[i].forEach(function (seg, j) { doc.text(seg, x + 15, cy + j * lh); });
-      cy += partes[i].length * lh + 2.2;
+      flecha(doc, x + 7, cy - 1.2);
+      fuente(doc, it.rojo ? 'medium' : 'normal', 9); tinta(doc, it.rojo ? '#B71C1C' : '#1F1F1F');
+      partes[i].forEach(function (seg, j) { doc.text(seg, x + 16, cy + j * lh); });
+      cy += partes[i].length * lh + 2.4;
     });
-    if (r.derivado) {
-      relleno(doc, '#FDECEC'); doc.roundedRect(x + 6, cy - 2, w - 12, 7, 2, 2, 'F');
-      fuente(doc, 'semibold', 8); tinta(doc, '#B71C1C');
-      doc.text(recortar(doc, 'Establecimiento de referencia: ' + (r.derivadoA || 'establecimiento de salud más cercano'), w - 18), x + 9, cy + 1.6, { baseline: 'middle' });
-    }
-    return y + alto;
   }
 
-  function firmasYPie(doc, R, r, desde) {
-    var y = Math.max(desde + 26, 252);
-    trazo(doc, '#1B1B1B'); doc.setLineWidth(0.3);
-    doc.line(24, y, 94, y); doc.line(116, y, 186, y);
-    if (r.brigadista) { fuente(doc, 'semibold', 8); tinta(doc, '#111111'); doc.text(recortar(doc, r.brigadista, 70), 59, y - 2, { align: 'center' }); }
-    fuente(doc, 'normal', 7); tinta(doc, '#444444');
-    doc.text('Responsable de la atención', 59, y + 4, { align: 'center' });
-    doc.text('Firma del paciente', 151, y + 4, { align: 'center' });
-    // pie
-    trazo(doc, '#C9C3E6'); doc.setLineWidth(0.2); doc.line(12, 276, 198, 276);
-    logos(doc, R, 12, 278.5, 9, 2);
-    fuente(doc, 'semibold', 6.6); tinta(doc, '#2A0FA0');
-    doc.text('Campaña de Salud e Intervención Social 2026', 36, 281.5);
-    fuente(doc, 'normal', 6); tinta(doc, '#555555');
-    doc.text(['CPAIS, SOCIEM-UNA', 'Ficha N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar].filter(Boolean).join(', '), 36, 284.8);
-    fuente(doc, 'italic', 5.6); tinta(doc, '#8A8A8A');
-    doc.text('Documento de tamizaje con fines de orientación; no constituye diagnóstico ni reemplaza la consulta médica.', 198, 287.6, { align: 'right' });
+  function pie(doc) {
+    trazo(doc, '#D5D0EE'); doc.setLineWidth(0.2); doc.line(12, 280, 198, 280);
+    fuente(doc, 'normal', 6.6); tinta(doc, '#7A7A7A');
+    doc.text('CPAIS, SOCIEM-UNA, Campaña de Salud e Intervención Social 2026', 12, 285);
+    fuente(doc, 'italic', 6.6);
+    doc.text('Tamizaje orientativo, no es diagnóstico.', 198, 285, { align: 'right' });
   }
 
   function paginaTarjetas(doc, R, r, ev) {
@@ -343,7 +330,8 @@
         { label: 'Hepatitis B', valor: ITS[r.hepb || ''], alerta: r.hepb === 'R' },
       ]);
     }
-    firmasYPie(doc, R, r, bloqueIndicaciones(doc, R, r));
+    bloqueIndicaciones(doc, R, r);
+    pie(doc);
   }
 
   // r: registro de la app + interp {pa, fc, temp, sat, glu} (textos de alerta, '' si normal)

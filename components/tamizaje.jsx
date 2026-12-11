@@ -55,50 +55,50 @@ const tzR = (nivel, texto) => ({ nivel, texto });
 const tzEvalPA = (s, d) => {
   s = tzNum(s); d = tzNum(d);
   if (s === null || d === null) return null;
-  if (s >= 180 || d >= 120) return tzR('urgente', 'Crisis hipertensiva. Requiere referencia inmediata.');
-  if (s >= 140 || d >= 90) return tzR('alto', 'Presión arterial elevada (140/90 mmHg o más). Se recomienda evaluación médica.');
-  if (s < 90 || d < 60) return tzR('leve', 'Presión arterial baja. Indagar síntomas asociados.');
-  if (s >= 120 || d >= 80) return tzR('leve', 'Presión arterial normal alta. Se recomienda control periódico.');
+  if (s >= 180 || d >= 120) return tzR('urgente', 'Crisis hipertensiva: referir de inmediato.');
+  if (s >= 140 || d >= 90) return tzR('alto', 'Presión elevada: evaluación médica.');
+  if (s < 90 || d < 60) return tzR('leve', 'Presión baja: preguntar síntomas.');
+  if (s >= 120 || d >= 80) return tzR('leve', 'Presión normal alta: control periódico.');
   return tzR('ok', 'Normal');
 };
 const tzEvalFC = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 40) return tzR('alto', 'Bradicardia marcada. Se recomienda evaluación médica.');
-  if (v > 130) return tzR('alto', 'Taquicardia marcada. Se recomienda evaluación médica.');
-  if (v < 60) return tzR('leve', 'Bradicardia (puede ser fisiológica en deportistas).');
-  if (v > 100) return tzR('leve', 'Taquicardia. Repetir la medición en reposo.');
+  if (v < 40) return tzR('alto', 'Bradicardia marcada: evaluación médica.');
+  if (v > 130) return tzR('alto', 'Taquicardia marcada: evaluación médica.');
+  if (v < 60) return tzR('leve', 'Bradicardia leve.');
+  if (v > 100) return tzR('leve', 'Taquicardia: repetir en reposo.');
   return tzR('ok', 'Normal');
 };
 const tzEvalTemp = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v >= 39.5) return tzR('alto', 'Fiebre alta. Se recomienda evaluación médica.');
+  if (v >= 39.5) return tzR('alto', 'Fiebre alta: evaluación médica.');
   if (v >= 38) return tzR('alto', 'Fiebre.');
   if (v >= 37.5) return tzR('leve', 'Febrícula.');
-  if (v < 35) return tzR('alto', 'Hipotermia. Se recomienda evaluación médica.');
+  if (v < 35) return tzR('alto', 'Hipotermia: evaluación médica.');
   return tzR('ok', 'Normal');
 };
 const tzEvalSat = (v) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 85) return tzR('alto', 'Saturación baja para la altitud. Se recomienda evaluación médica.');
-  if (v < 88) return tzR('leve', 'Saturación limítrofe para la altitud. Repetir la medición.');
+  if (v < 85) return tzR('alto', 'Saturación baja: evaluación médica.');
+  if (v < 88) return tzR('leve', 'Saturación limítrofe: repetir.');
   return tzR('ok', 'Normal para la altitud');
 };
 const tzEvalGlu = (v, tipo) => {
   v = tzNum(v); if (v === null) return null;
-  if (v < 54) return tzR('urgente', 'Hipoglucemia severa. Administrar glucosa y referir.');
-  if (v < 70) return tzR('alto', 'Hipoglucemia. Administrar glucosa y repetir la medición.');
+  if (v < 54) return tzR('urgente', 'Hipoglucemia severa: dar glucosa y referir.');
+  if (v < 70) return tzR('alto', 'Hipoglucemia: dar glucosa y repetir.');
   if (tipo === 'ayunas') {
-    if (v >= 126) return tzR('alto', 'Valor sugestivo de diabetes. Se recomienda prueba confirmatoria.');
-    if (v >= 100) return tzR('leve', 'Glucosa alterada en ayunas. Se recomienda control.');
+    if (v >= 126) return tzR('alto', 'Sugestivo de diabetes: prueba confirmatoria.');
+    if (v >= 100) return tzR('leve', 'Glucosa alterada en ayunas: control.');
   } else {
-    if (v >= 200) return tzR('alto', 'Valor sugestivo de diabetes. Se recomienda prueba confirmatoria.');
-    if (v >= 140) return tzR('leve', 'Glucosa elevada. Se recomienda control en ayunas.');
+    if (v >= 200) return tzR('alto', 'Sugestivo de diabetes: prueba confirmatoria.');
+    if (v >= 140) return tzR('leve', 'Glucosa elevada: control en ayunas.');
   }
   return tzR('ok', 'Normal');
 };
 const tzEvalITS = (v) => {
-  if (v === 'R') return tzR('alto', 'Reactivo. Requiere consejería y prueba confirmatoria.');
-  if (v === 'IND') return tzR('leve', 'Indeterminado. Repetir la prueba.');
+  if (v === 'R') return tzR('alto', 'Reactivo: consejería y prueba confirmatoria.');
+  if (v === 'IND') return tzR('leve', 'Indeterminado: repetir la prueba.');
   if (v === 'NR') return tzR('ok', 'No reactivo');
   return null;
 };
@@ -148,58 +148,51 @@ const tzVacio = (cfg) => ({
 });
 
 // ---------- Textos sugeridos para la ficha PDF (siempre editables) ----------
-// Cada sugerencia es una lista de líneas {t, rojo}; rojo = se imprime como alerta.
+// Cada sugerencia es una lista corta de líneas {t, rojo}; rojo = se imprime como alerta.
 const tzSugerencias = (r) => {
   const pa = tzEvalPA(r.pas, r.pad), fc = tzEvalFC(r.fc), te = tzEvalTemp(r.temp), sa = tzEvalSat(r.sat);
   const gl = tzEvalGlu(r.glucosa, r.glucosaTipo);
   const malo = (ev) => ev && ev.nivel !== 'ok';
+  const nv = (ev) => ev ? ev.nivel : '';
 
-  const sv = [];
-  [['Presión arterial', pa], ['Frecuencia cardiaca', fc], ['Temperatura', te], ['Saturación', sa]].forEach(([n, ev]) => {
-    if (!ev) return;
-    const t = ev.texto.toLowerCase().startsWith(n.toLowerCase()) ? ev.texto : n + ': ' + ev.texto;
-    sv.push(malo(ev) ? { t, rojo: true } : { t: n + ': dentro de parámetros normales.' });
-  });
+  const sv = [pa, fc, te, sa].filter(malo).map(ev => ({ t: ev.texto, rojo: true }));
+  if (!sv.length && (pa || fc || te || sa)) sv.push({ t: 'Signos vitales normales.' });
 
   const glu = [];
   if (gl) {
-    glu.push({ t: r.glucosaTipo === 'ayunas' ? 'Medición capilar en ayunas.' : 'Medición capilar casual (sin ayuno).' });
-    glu.push(malo(gl) ? { t: gl.texto, rojo: true } : { t: 'Valor dentro de parámetros normales.' });
+    const toma = r.glucosaTipo === 'ayunas' ? 'En ayunas' : 'Toma casual';
+    if (malo(gl)) { glu.push({ t: toma + '.' }); glu.push({ t: gl.texto, rojo: true }); }
+    else glu.push({ t: toma + ', valor normal.' });
   }
 
   const its = [];
   const hizo = TZ_ITS.some(t => r[t.k]);
   const reac = TZ_ITS.some(t => r[t.k] === 'R'), ind = TZ_ITS.some(t => r[t.k] === 'IND');
   if (hizo) {
-    its.push({ t: 'Pruebas rápidas realizadas con consejería y consentimiento informado' + (r.consentimiento ? ' otorgado.' : ' no registrado.') });
-    if (reac) its.push({ t: 'Resultado reactivo: se brindó consejería post-test y se indica prueba confirmatoria en un establecimiento de salud.', rojo: true });
-    else if (ind) its.push({ t: 'Resultado indeterminado: se recomienda repetir la prueba.', rojo: true });
-    else its.push({ t: 'Resultados no reactivos en las pruebas realizadas.' });
+    its.push({ t: r.consentimiento ? 'Con consentimiento informado.' : 'Sin consentimiento registrado.' });
+    if (reac) its.push({ t: 'Reactivo: consejería y prueba confirmatoria.', rojo: true });
+    else if (ind) its.push({ t: 'Indeterminado: repetir la prueba.', rojo: true });
+    else its.push({ t: 'Resultados no reactivos.' });
   }
 
   const ins = [];
-  const g = tzNum(r.glucosa), sis = tzNum(r.pas), dia = tzNum(r.pad);
-  if (pa && pa.nivel === 'urgente') ins.push({ t: 'Acuda hoy mismo al servicio de emergencia más cercano para la evaluación de su presión arterial.', rojo: true });
-  else if (pa && pa.nivel === 'alto') ins.push({ t: 'Acuda a su establecimiento de salud en los próximos días para confirmar la medición de su presión arterial y recibir indicación médica.', rojo: true });
-  else if (pa && pa.nivel === 'leve' && (sis < 90 || dia < 60)) ins.push({ t: 'Su presión arterial está baja. Si presenta mareos, visión borrosa o desmayos, consulte en su establecimiento de salud.' });
-  else if (pa && pa.nivel === 'leve') ins.push({ t: 'Controle su presión arterial de forma periódica, reduzca el consumo de sal y realice actividad física regular.' });
-  if (malo(gl) && g < 70) ins.push({ t: 'Su glucosa está baja. Consuma un alimento o bebida azucarada; si presenta sudoración, temblor o confusión, acuda a emergencia.', rojo: true });
-  else if (gl && gl.nivel === 'alto') ins.push({ t: 'Acuda a su establecimiento de salud para una prueba confirmatoria de glucosa en ayunas o hemoglobina glicosilada (HbA1c).', rojo: true });
-  else if (gl && gl.nivel === 'leve') ins.push({ t: 'Realice un control de glucosa en ayunas y limite el consumo de azúcares, gaseosas y harinas refinadas.' });
-  if (te && te.nivel === 'alto') ins.push({ t: 'Presenta temperatura elevada. Consulte en su establecimiento de salud, manténgase hidratado y evite automedicarse.', rojo: true });
-  else if (te && te.nivel === 'leve') ins.push({ t: 'Controle su temperatura en las próximas horas; si supera los 38 °C, consulte en su establecimiento de salud.' });
-  if (sa && sa.nivel === 'alto') ins.push({ t: 'Su saturación de oxígeno está baja para la altitud. Consulte en su establecimiento de salud, especialmente si presenta falta de aire.', rojo: true });
-  else if (sa && sa.nivel === 'leve') ins.push({ t: 'Su saturación de oxígeno está en el límite para la altitud. Repita la medición en reposo en su establecimiento de salud.' });
-  if (fc && fc.nivel === 'alto') ins.push({ t: 'Su frecuencia cardiaca está fuera de lo esperado. Consulte en su establecimiento de salud, sobre todo si presenta palpitaciones o mareos.', rojo: true });
-  else if (fc && fc.nivel === 'leve') ins.push({ t: 'Repita la medición de su pulso en reposo; si continúa alterado, consulte en su establecimiento de salud.' });
+  const g = tzNum(r.glucosa), baja = tzNum(r.pas) < 90 || tzNum(r.pad) < 60;
+  if (nv(pa) === 'urgente') ins.push({ t: 'Acuda hoy a emergencia por su presión arterial.', rojo: true });
+  else if (nv(pa) === 'alto') ins.push({ t: 'Controle su presión en su centro de salud esta semana.', rojo: true });
+  else if (nv(pa) === 'leve' && baja) ins.push({ t: 'Si tiene mareos o desmayos, consulte en su centro de salud.' });
+  else if (nv(pa) === 'leve') ins.push({ t: 'Reduzca la sal y controle su presión cada año.' });
+  if (malo(gl) && g < 70) ins.push({ t: 'Coma algo dulce; si no mejora, acuda a emergencia.', rojo: true });
+  else if (nv(gl) === 'alto') ins.push({ t: 'Confirme su glucosa en ayunas en su centro de salud.', rojo: true });
+  else if (nv(gl) === 'leve') ins.push({ t: 'Controle su glucosa en ayunas; reduzca azúcares y harinas.' });
+  if (nv(te) === 'alto') ins.push({ t: 'Consulte por fiebre; no se automedique.', rojo: true });
+  if (nv(sa) === 'alto') ins.push({ t: 'Consulte si tiene falta de aire.', rojo: true });
+  if (nv(fc) === 'alto') ins.push({ t: 'Consulte por su pulso alterado.', rojo: true });
   if (reac) {
-    ins.push({ t: 'Acuda al establecimiento de salud indicado para realizar la prueba confirmatoria. Su resultado es confidencial y el tratamiento es gratuito en los establecimientos del Ministerio de Salud.', rojo: true });
-    ins.push({ t: 'Use preservativo en todas sus relaciones sexuales hasta contar con el resultado confirmatorio.' });
-  } else if (ind) {
-    ins.push({ t: 'Repita la prueba rápida en su establecimiento de salud en las próximas semanas.' });
-  }
-  if (!ins.length) ins.push({ t: 'Sus resultados se encuentran dentro de parámetros normales. Mantenga una alimentación saludable, actividad física regular y realice un control preventivo al menos una vez al año.' });
-  ins.push({ t: 'Ante dolor de pecho, dificultad para respirar, desmayo o pérdida de fuerza en un lado del cuerpo, acuda de inmediato al servicio de emergencia.' });
+    ins.push({ t: 'Acuda al centro indicado para la prueba confirmatoria. Es confidencial y gratuita.', rojo: true });
+    ins.push({ t: 'Use preservativo hasta confirmar el resultado.' });
+  } else if (ind) ins.push({ t: 'Repita la prueba en su centro de salud.' });
+  if (!ins.length) ins.push({ t: 'Resultados normales. Mantenga hábitos saludables y un control anual.' });
+  ins.push({ t: 'Dolor de pecho, falta de aire o desmayo: acuda a emergencia.' });
 
   return { nSV: sv, nGlu: glu, nITS: its, nInd: ins };
 };
@@ -252,7 +245,7 @@ const tzCargarPdf = () => {
   if (window.tzPdf) return Promise.resolve();
   if (!tzPdfCarga) {
     tzPdfCarga = tzCargarScript('vendor/jspdf.umd.min.js?v=252')
-      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210i'))
+      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210j'))
       .catch(e => { tzPdfCarga = null; throw e; });
   }
   return tzPdfCarga;
