@@ -154,3 +154,9 @@
   border: 1px solid var(--tz-ok); background: transparent; color: var(--tz-ok); font: 700 14px var(--font-sans); }
 .tz-sync.pend, .tz-sync.tz-sync-offline { border-color: var(--tz-leve); color: var(--tz-leve); }
 .tz-sync.tz-sync-error { border-color: var(--tz-alto); color: var(--tz-alto); }
+
+/* Textos editables de la ficha PDF */
+.tz-ayuda { margin: 0 0 10px; font-size: 13px; color: var(--fg-muted); line-height: 1.45; }
+.tz-auto { margin-left: 6px; font-style: normal; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--fg-muted); opacity: .8; }
+.tz-restaurar { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: transparent;
+  color: var(--fg); font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; cursor: pointer; }

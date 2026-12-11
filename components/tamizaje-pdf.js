@@ -137,7 +137,7 @@
     if (!lineas.length) return;
     var x = X(x1) + 2.4, y = Y(y1) + 4, ancho = X(x2) - X(x1) - 4.8, limite = Y(y2) - 2;
     lineas.forEach(function (l) {
-      fuente(doc, l.negrita ? 'semibold' : 'normal', 6.6); tinta(doc, l.rojo ? '#C62828' : '#222222');
+      fuente(doc, l.negrita ? 'semibold' : 'normal', 6.6); tinta(doc, l.rojo ? '#C62828' : l.gris ? '#8A8A8A' : '#222222');
       doc.splitTextToSize(l.t, ancho).forEach(function (seg) {
         if (y > limite) return;
         doc.text(seg, x, y); y += 3.1;
@@ -176,40 +176,31 @@
     tablaFicha(doc, 173, 185, 24.5, [
       { fecha: f, concepto: 'Presión arterial', valor: r.pas && r.pad ? r.pas + '/' + r.pad + ' mmHg' : '', alerta: ev.pa },
       { fecha: f, concepto: 'Frecuencia cardiaca', valor: conU(r.fc, 'lpm'), alerta: ev.fc },
-      { fecha: f, concepto: 'Temperatura', valor: conU(r.temp, '°C'), alerta: ev.temp },
-      { fecha: f, concepto: 'Saturación', valor: conU(r.sat, '%'), alerta: ev.sat },
+      { fecha: f, concepto: 'Temperatura corporal', valor: conU(r.temp, '°C'), alerta: ev.temp },
+      { fecha: f, concepto: 'Saturación de oxígeno', valor: conU(r.sat, '%'), alerta: ev.sat },
     ]);
     pastilla(doc, X(300), Y(161), X(452) - X(300), Y(178) - Y(161), '#FBD0E4', 'Notas', 6.4, 0.6);
-    var nSV = [];
-    [ev.pa, ev.fc, ev.temp, ev.sat].forEach(function (t) { if (t) nSV.push({ t: t, rojo: true }); });
-    if (!nSV.length && (r.pas || r.fc || r.temp || r.sat)) nSV.push({ t: 'Signos vitales dentro de parámetros normales.' });
+    var nSV = lineas(r, 'nSV', (r.pas && r.pad) || r.fc || r.temp || r.sat ? '' : 'No se registraron signos vitales.');
     recuadroNotas(doc, 303, 190, 452, 283, nSV);
 
     // Glucosa
     pastilla(doc, X(46), Y(308), X(197) - X(46), Y(325) - Y(308), '#FBD0E4', 'TAMIZAJE DE GLUCOSA', 6.2, 0.65);
     pastilla(doc, X(303), Y(308), X(454) - X(303), Y(325) - Y(308), '#FBD0E4', 'Notas', 6.4, 0.6);
     tablaFicha(doc, 351, 363, 23, [
-      { fecha: f, concepto: 'Glucosa', valor: r.glucosa ? r.glucosa + ' mg/dL' : '', alerta: ev.glu },
+      { fecha: f, concepto: 'Glucosa capilar', valor: r.glucosa ? r.glucosa + ' mg/dL' : '', alerta: ev.glu },
     ]);
-    var nG = [];
-    if (r.glucosa) nG.push({ t: r.glucosaTipo === 'ayunas' ? 'Medición capilar en ayunas.' : 'Medición capilar casual (sin ayuno).' });
-    if (r.glucosa && !ev.glu) nG.push({ t: 'Valor dentro de parámetros normales.' });
-    if (ev.glu) nG.push({ t: ev.glu, rojo: true });
+    var nG = lineas(r, 'nGlu', r.glucosa ? '' : 'No se realizó la medición de glucosa.');
     recuadroNotas(doc, 305, 338, 454, 386, nG);
 
     // ITS
     pastilla(doc, X(46), Y(402), X(197) - X(46), Y(418) - Y(402), '#FBD0E4', 'TAMIZAJE DE ITS', 6.2, 0.65);
     tablaFicha(doc, 444, 457, 24.7, [
-      { fecha: r.vih ? f : '', concepto: 'VIH', valor: ITS[r.vih || ''], alerta: r.vih === 'R' },
+      { fecha: r.vih ? f : '', concepto: 'VIH 1/2', valor: ITS[r.vih || ''], alerta: r.vih === 'R' },
       { fecha: r.sifilis ? f : '', concepto: 'Sífilis', valor: ITS[r.sifilis || ''], alerta: r.sifilis === 'R' },
-      { fecha: r.hepb ? f : '', concepto: 'Hepatitis B', valor: ITS[r.hepb || ''], alerta: r.hepb === 'R' },
+      { fecha: r.hepb ? f : '', concepto: 'Hepatitis B (HBsAg)', valor: ITS[r.hepb || ''], alerta: r.hepb === 'R' },
     ]);
-    var nI = [];
     var hizoITS = r.vih || r.sifilis || r.hepb;
-    if (hizoITS) nI.push({ t: 'Pruebas rápidas realizadas con consentimiento informado' + (r.consentimiento ? ' otorgado.' : ' no registrado.') });
-    if (r.vih === 'R' || r.sifilis === 'R' || r.hepb === 'R') nI.push({ t: 'Resultado reactivo: se brindó consejería y se indica prueba confirmatoria en un establecimiento de salud.', rojo: true });
-    else if (r.vih === 'IND' || r.sifilis === 'IND' || r.hepb === 'IND') nI.push({ t: 'Resultado indeterminado: se recomienda repetir la prueba.', rojo: true });
-    else if (hizoITS) nI.push({ t: 'Resultados no reactivos en las pruebas realizadas.' });
+    var nI = lineas(r, 'nITS', hizoITS ? '' : 'No se realizaron pruebas rápidas de ITS.');
     recuadroNotas(doc, 307, 437, 456, 519, nI);
 
     // Observaciones, referencia y pie (espacio libre inferior de la plantilla)
@@ -223,7 +214,7 @@
     }
     if (r.derivado) {
       fuente(doc, 'semibold', 7.2); tinta(doc, '#C62828');
-      doc.text('Referencia: ' + (r.derivadoA || 'establecimiento de salud'), X(46), y + 1);
+      doc.text('Establecimiento de referencia: ' + (r.derivadoA || 'establecimiento de salud más cercano'), X(46), y + 1);
     }
     trazo(doc, '#D9C7D0'); doc.setLineWidth(0.2);
     doc.line(X(46), Y(606), X(456), Y(606));
@@ -274,12 +265,66 @@
     });
     if (r.derivado) {
       fuente(doc, 'semibold', 6.2); tinta(doc, '#C62828');
-      doc.splitTextToSize('Referencia: ' + (r.derivadoA || 'establecimiento de salud'), W - 8).slice(0, 2).forEach(function (s, i) {
+      doc.splitTextToSize('Referido a: ' + (r.derivadoA || 'establecimiento de salud'), W - 8).slice(0, 2).forEach(function (s, i) {
         doc.text(s, ox + 4, oy + H - 18.5 + i * 3);
       });
     }
     var n = (R.cpais ? 1 : 0) + (R.sociem ? 1 : 0), al = 9;
     logos(doc, R, ox + W / 2 - (n * al + (n - 1) * 2) / 2, oy + H - 13, al, 2);
+  }
+
+  // Texto editable de la app → líneas {t, rojo}. Sin texto: recuadro vacío o aviso gris.
+  function lineas(r, k, siVacio) {
+    var x = r.textos && r.textos[k];
+    if (!x) return siVacio ? [{ t: siVacio, gris: true }] : [];
+    var rojos = x.rojos || [];
+    var out = String(x.txt || '').split(/\r?\n/).map(function (t) { return t.trim(); }).filter(Boolean)
+      .map(function (t) { return { t: t, rojo: rojos.indexOf(t) >= 0 }; });
+    return out.length || !siVacio ? out : [{ t: siVacio, gris: true }];
+  }
+
+  function bloqueIndicaciones(doc, R, r) {
+    var x = 12, y = 142, w = 186, ancho = w - 22, lh = 3.7;
+    var items = lineas(r, 'nInd');
+    if (!items.length && !r.derivado) return y - 26;
+    fuente(doc, 'normal', 8);
+    var partes = items.map(function (it) { return doc.splitTextToSize(it.t, ancho); });
+    var alto = 20 + partes.reduce(function (a, l) { return a + l.length * lh + 2.2; }, 0) + (r.derivado ? 8 : 0);
+    relleno(doc, '#FFFFFF'); trazo(doc, '#2A0FA0'); doc.setLineWidth(0.75);
+    doc.roundedRect(x, y, w, alto, 4, 4, 'FD');
+    pastilla(doc, x + w / 2 - 42, y + 5, 84, 7, '#C5CCFA', 'INDICACIONES PARA EL PACIENTE', 6.6, 0.95, 'medium');
+    var cy = y + 19;
+    items.forEach(function (it, i) {
+      flecha(doc, x + 6, cy - 1.1);
+      fuente(doc, it.rojo ? 'semibold' : 'normal', 8); tinta(doc, it.rojo ? '#B71C1C' : '#1B1B1B');
+      partes[i].forEach(function (seg, j) { doc.text(seg, x + 15, cy + j * lh); });
+      cy += partes[i].length * lh + 2.2;
+    });
+    if (r.derivado) {
+      relleno(doc, '#FDECEC'); doc.roundedRect(x + 6, cy - 2, w - 12, 7, 2, 2, 'F');
+      fuente(doc, 'semibold', 8); tinta(doc, '#B71C1C');
+      doc.text(recortar(doc, 'Establecimiento de referencia: ' + (r.derivadoA || 'establecimiento de salud más cercano'), w - 18), x + 9, cy + 1.6, { baseline: 'middle' });
+    }
+    return y + alto;
+  }
+
+  function firmasYPie(doc, R, r, desde) {
+    var y = Math.max(desde + 26, 252);
+    trazo(doc, '#1B1B1B'); doc.setLineWidth(0.3);
+    doc.line(24, y, 94, y); doc.line(116, y, 186, y);
+    if (r.brigadista) { fuente(doc, 'semibold', 8); tinta(doc, '#111111'); doc.text(recortar(doc, r.brigadista, 70), 59, y - 2, { align: 'center' }); }
+    fuente(doc, 'normal', 7); tinta(doc, '#444444');
+    doc.text('Responsable de la atención', 59, y + 4, { align: 'center' });
+    doc.text('Firma del paciente', 151, y + 4, { align: 'center' });
+    // pie
+    trazo(doc, '#C9C3E6'); doc.setLineWidth(0.2); doc.line(12, 276, 198, 276);
+    logos(doc, R, 12, 278.5, 9, 2);
+    fuente(doc, 'semibold', 6.6); tinta(doc, '#2A0FA0');
+    doc.text('Campaña de Salud e Intervención Social 2026', 36, 281.5);
+    fuente(doc, 'normal', 6); tinta(doc, '#555555');
+    doc.text(['CPAIS, SOCIEM-UNA', 'Ficha N° ' + ('00' + (r.num || '')).slice(-3), r.jornadaTxt, r.lugar].filter(Boolean).join(', '), 36, 284.8);
+    fuente(doc, 'italic', 5.6); tinta(doc, '#8A8A8A');
+    doc.text('Documento de tamizaje con fines de orientación; no constituye diagnóstico ni reemplaza la consulta médica.', 198, 287.6, { align: 'right' });
   }
 
   function paginaTarjetas(doc, R, r, ev) {
@@ -298,6 +343,7 @@
         { label: 'Hepatitis B', valor: ITS[r.hepb || ''], alerta: r.hepb === 'R' },
       ]);
     }
+    firmasYPie(doc, R, r, bloqueIndicaciones(doc, R, r));
   }
 
   // r: registro de la app + interp {pa, fc, temp, sat, glu} (textos de alerta, '' si normal)

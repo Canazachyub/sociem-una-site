@@ -143,7 +143,89 @@ const tzVacio = (cfg) => ({
   glucosa: '', glucosaTipo: 'casual',
   vih: '', sifilis: '', hepb: '',
   notas: '', derivado: false, derivadoA: '',
+  // Textos de la ficha PDF: null = usar la sugerencia automática; texto = lo que escribió el brigadista.
+  nSV: null, nGlu: null, nITS: null, nInd: null,
 });
+
+// ---------- Textos sugeridos para la ficha PDF (siempre editables) ----------
+// Cada sugerencia es una lista de líneas {t, rojo}; rojo = se imprime como alerta.
+const tzSugerencias = (r) => {
+  const pa = tzEvalPA(r.pas, r.pad), fc = tzEvalFC(r.fc), te = tzEvalTemp(r.temp), sa = tzEvalSat(r.sat);
+  const gl = tzEvalGlu(r.glucosa, r.glucosaTipo);
+  const malo = (ev) => ev && ev.nivel !== 'ok';
+
+  const sv = [];
+  [['Presión arterial', pa], ['Frecuencia cardiaca', fc], ['Temperatura', te], ['Saturación', sa]].forEach(([n, ev]) => {
+    if (!ev) return;
+    const t = ev.texto.toLowerCase().startsWith(n.toLowerCase()) ? ev.texto : n + ': ' + ev.texto;
+    sv.push(malo(ev) ? { t, rojo: true } : { t: n + ': dentro de parámetros normales.' });
+  });
+
+  const glu = [];
+  if (gl) {
+    glu.push({ t: r.glucosaTipo === 'ayunas' ? 'Medición capilar en ayunas.' : 'Medición capilar casual (sin ayuno).' });
+    glu.push(malo(gl) ? { t: gl.texto, rojo: true } : { t: 'Valor dentro de parámetros normales.' });
+  }
+
+  const its = [];
+  const hizo = TZ_ITS.some(t => r[t.k]);
+  const reac = TZ_ITS.some(t => r[t.k] === 'R'), ind = TZ_ITS.some(t => r[t.k] === 'IND');
+  if (hizo) {
+    its.push({ t: 'Pruebas rápidas realizadas con consejería y consentimiento informado' + (r.consentimiento ? ' otorgado.' : ' no registrado.') });
+    if (reac) its.push({ t: 'Resultado reactivo: se brindó consejería post-test y se indica prueba confirmatoria en un establecimiento de salud.', rojo: true });
+    else if (ind) its.push({ t: 'Resultado indeterminado: se recomienda repetir la prueba.', rojo: true });
+    else its.push({ t: 'Resultados no reactivos en las pruebas realizadas.' });
+  }
+
+  const ins = [];
+  const g = tzNum(r.glucosa), sis = tzNum(r.pas), dia = tzNum(r.pad);
+  if (pa && pa.nivel === 'urgente') ins.push({ t: 'Acuda hoy mismo al servicio de emergencia más cercano para la evaluación de su presión arterial.', rojo: true });
+  else if (pa && pa.nivel === 'alto') ins.push({ t: 'Acuda a su establecimiento de salud en los próximos días para confirmar la medición de su presión arterial y recibir indicación médica.', rojo: true });
+  else if (pa && pa.nivel === 'leve' && (sis < 90 || dia < 60)) ins.push({ t: 'Su presión arterial está baja. Si presenta mareos, visión borrosa o desmayos, consulte en su establecimiento de salud.' });
+  else if (pa && pa.nivel === 'leve') ins.push({ t: 'Controle su presión arterial de forma periódica, reduzca el consumo de sal y realice actividad física regular.' });
+  if (malo(gl) && g < 70) ins.push({ t: 'Su glucosa está baja. Consuma un alimento o bebida azucarada; si presenta sudoración, temblor o confusión, acuda a emergencia.', rojo: true });
+  else if (gl && gl.nivel === 'alto') ins.push({ t: 'Acuda a su establecimiento de salud para una prueba confirmatoria de glucosa en ayunas o hemoglobina glicosilada (HbA1c).', rojo: true });
+  else if (gl && gl.nivel === 'leve') ins.push({ t: 'Realice un control de glucosa en ayunas y limite el consumo de azúcares, gaseosas y harinas refinadas.' });
+  if (te && te.nivel === 'alto') ins.push({ t: 'Presenta temperatura elevada. Consulte en su establecimiento de salud, manténgase hidratado y evite automedicarse.', rojo: true });
+  else if (te && te.nivel === 'leve') ins.push({ t: 'Controle su temperatura en las próximas horas; si supera los 38 °C, consulte en su establecimiento de salud.' });
+  if (sa && sa.nivel === 'alto') ins.push({ t: 'Su saturación de oxígeno está baja para la altitud. Consulte en su establecimiento de salud, especialmente si presenta falta de aire.', rojo: true });
+  else if (sa && sa.nivel === 'leve') ins.push({ t: 'Su saturación de oxígeno está en el límite para la altitud. Repita la medición en reposo en su establecimiento de salud.' });
+  if (fc && fc.nivel === 'alto') ins.push({ t: 'Su frecuencia cardiaca está fuera de lo esperado. Consulte en su establecimiento de salud, sobre todo si presenta palpitaciones o mareos.', rojo: true });
+  else if (fc && fc.nivel === 'leve') ins.push({ t: 'Repita la medición de su pulso en reposo; si continúa alterado, consulte en su establecimiento de salud.' });
+  if (reac) {
+    ins.push({ t: 'Acuda al establecimiento de salud indicado para realizar la prueba confirmatoria. Su resultado es confidencial y el tratamiento es gratuito en los establecimientos del Ministerio de Salud.', rojo: true });
+    ins.push({ t: 'Use preservativo en todas sus relaciones sexuales hasta contar con el resultado confirmatorio.' });
+  } else if (ind) {
+    ins.push({ t: 'Repita la prueba rápida en su establecimiento de salud en las próximas semanas.' });
+  }
+  if (!ins.length) ins.push({ t: 'Sus resultados se encuentran dentro de parámetros normales. Mantenga una alimentación saludable, actividad física regular y realice un control preventivo al menos una vez al año.' });
+  ins.push({ t: 'Ante dolor de pecho, dificultad para respirar, desmayo o pérdida de fuerza en un lado del cuerpo, acuda de inmediato al servicio de emergencia.' });
+
+  return { nSV: sv, nGlu: glu, nITS: its, nInd: ins };
+};
+const tzUnir = (lineas) => lineas.map(l => l.t).join('\n');
+// Texto final de cada recuadro (el editado o la sugerencia) y qué líneas van en rojo.
+const tzTextos = (r) => {
+  const sug = tzSugerencias(r), out = {};
+  Object.keys(sug).forEach(k => {
+    out[k] = { txt: r[k] != null ? r[k] : tzUnir(sug[k]), rojos: sug[k].filter(l => l.rojo).map(l => l.t) };
+  });
+  return out;
+};
+
+// Recuadro editable: muestra la sugerencia hasta que el brigadista la cambia.
+const TzNotaEditable = ({ k, titulo, f, set, sug, filas }) => {
+  const editado = f[k] != null;
+  return (
+    <label className="tz-campo tz-full">
+      <span className="tz-lbl">{titulo} {editado
+        ? <button type="button" className="tz-restaurar" onClick={(e) => { e.preventDefault(); set(k, null); }}>Volver a la sugerencia</button>
+        : <em className="tz-auto">sugerido, puedes editarlo</em>}</span>
+      <textarea rows={filas || 3} value={editado ? f[k] : tzUnir(sug[k])} onChange={e => set(k, e.target.value)}
+        placeholder="Sin texto: el recuadro queda en blanco en la ficha." />
+    </label>
+  );
+};
 
 const tzTxtAlerta = (ev) => ev && ev.nivel !== 'ok' ? ev.texto : '';
 // Registro tal como llega a la hoja: los datos crudos más las alertas en texto.
@@ -170,7 +252,7 @@ const tzCargarPdf = () => {
   if (window.tzPdf) return Promise.resolve();
   if (!tzPdfCarga) {
     tzPdfCarga = tzCargarScript('vendor/jspdf.umd.min.js?v=252')
-      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210h'))
+      .then(() => tzCargarScript('components/tamizaje-pdf.js?v=20261210i'))
       .catch(e => { tzPdfCarga = null; throw e; });
   }
   return tzPdfCarga;
@@ -217,6 +299,7 @@ const TzFormulario = ({ inicial, onGuardar, onCancelar, editando }) => {
   const evGlu = tzEvalGlu(f.glucosa, f.glucosaTipo);
   const usaITS = TZ_ITS.some(t => f[t.k]);
   const alertas = tzEvaluar(f).filter(e => e.nivel === 'alto' || e.nivel === 'urgente');
+  const sug = tzSugerencias(f);
 
   const guardar = (e) => {
     e.preventDefault();
@@ -337,6 +420,15 @@ const TzFormulario = ({ inicial, onGuardar, onCancelar, editando }) => {
         )}
       </section>
 
+      <section className="tz-card">
+        <h3 className="tz-h3"><span className="tz-num">6</span> Textos de la ficha PDF</h3>
+        <p className="tz-ayuda">La app sugiere estos textos según los resultados. Revísalos y corrígelos si hace falta: así saldrán en la ficha del paciente.</p>
+        <TzNotaEditable k="nSV" titulo="Notas de signos vitales" f={f} set={set} sug={sug} />
+        <TzNotaEditable k="nGlu" titulo="Notas de glucosa" f={f} set={set} sug={sug} filas={2} />
+        <TzNotaEditable k="nITS" titulo="Notas de ITS" f={f} set={set} sug={sug} />
+        <TzNotaEditable k="nInd" titulo="Indicaciones para el paciente" f={f} set={set} sug={sug} filas={5} />
+      </section>
+
       {error && <div className="tz-error" role="alert">{error}</div>}
       <div className="tz-acciones">
         {onCancelar && <button type="button" className="tz-btn tz-btn-sec" onClick={onCancelar}>Cancelar</button>}
@@ -403,7 +495,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
       const registros = [];
       for (const r of lote) {
         const h = tzParaHoja(r);
-        try { await tzCargarPdf(); h.pdfB64 = await window.tzPdf.base64({ ...r, interp: h.interp, jornadaTxt: h.jornada }); }
+        try { await tzCargarPdf(); h.pdfB64 = await window.tzPdf.base64({ ...r, interp: h.interp, textos: tzTextos(r), jornadaTxt: h.jornada }); }
         catch (e) { h.pdfB64 = ''; } // sin PDF local, la hoja arma uno simple
         registros.push(h);
       }
