@@ -14,6 +14,9 @@ const TZ_CFG = 'sociem_tamizaje_cfg';
 const TZ_DEL = 'sociem_tamizaje_borrados';
 // Web App de backend/Tamizaje.gs. Vacío = cada celular pega la dirección en
 // "Sincronizar con Google Sheets".
+// Clave fija: la app es solo para los brigadistas y así nadie tiene que
+// configurar nada; se sincroniza sola desde el primer paciente.
+const TZ_SYNC_CLAVE = 'cpais-3de520';
 const TZ_SYNC_URL = 'https://script.google.com/macros/s/AKfycbzBGdPcCt6Qdizgu5bSfMyt1R2G0sk7dsW-JTSlxnwriidVSrjmKStRRPHRAFrKFH6f/exec';
 const TZ_JORNADAS = [
   { id: 'c1', corto: '1ra campaña', label: '1ra campaña · vie 11 dic', fecha: '2026-12-11' },
@@ -498,7 +501,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   const cfgRef = React.useRef(cfg); cfgRef.current = cfg;
   const enviando = React.useRef(false);
   const syncUrl = (cfg.syncUrl || TZ_SYNC_URL || '').trim();
-  const puedeSync = !!(syncUrl && (cfg.clave || '').trim());
+  const puedeSync = !!(syncUrl && (cfg.clave || TZ_SYNC_CLAVE));
   const pendientes = regs.filter(tzPendiente).length;
 
   React.useEffect(() => {
@@ -517,7 +520,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   const sincronizar = async (manual) => {
     if (enviando.current) return;
     const c = cfgRef.current;
-    const url = (c.syncUrl || TZ_SYNC_URL || '').trim(), clave = (c.clave || '').trim();
+    const url = (c.syncUrl || TZ_SYNC_URL || '').trim(), clave = (c.clave || TZ_SYNC_CLAVE || '').trim();
     if (!url || !clave) { if (manual) setSync({ estado: 'error', msg: 'Falta la dirección o la clave de sincronización.' }); return; }
     if (!navigator.onLine) { setSync({ estado: 'offline', msg: 'Sin internet: se enviará cuando vuelva la señal.' }); return; }
     const lote = regsRef.current.filter(tzPendiente).slice(0, 40);
@@ -554,19 +557,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     window.addEventListener('online', on);
     return () => { clearInterval(i); window.removeEventListener('online', on); };
   }, [puedeSync]);
-  const probarConexion = async () => {
-    if (!syncUrl) { setSync({ estado: 'error', msg: 'Pega primero la dirección de la hoja.' }); return; }
-    setSync({ estado: 'enviando', msg: 'Probando…' });
-    try {
-      const res = await fetch(syncUrl + (syncUrl.indexOf('?') < 0 ? '?' : '&') + 'ping=1');
-      const data = await res.json();
-      if (!data.ok || data.app !== 'sociem-tamizaje') throw new Error('esa dirección no es la hoja de tamizaje');
-      setSync({ estado: 'ok', msg: 'Conexión correcta con la hoja "' + data.hoja + '".' });
-      if (cfgRef.current.clave) sincronizar(true);
-    } catch (e) {
-      setSync({ estado: 'error', msg: 'No se pudo conectar: ' + (e && e.message || e) });
-    }
-  };
+
   // Avisar antes de cerrar si hay datos sin exportar.
   React.useEffect(() => {
     // Con la sincronización al día ya hay copia fuera del celular.
@@ -805,22 +796,11 @@ const TamizajePage = ({ theme, toggleTheme }) => {
             </section>
 
             <section className="tz-card">
-              <h3 className="tz-h3">Sincronizar con Google Sheets</h3>
-              <p className="tz-p">Cada paciente se guarda primero en este celular y, si hay internet, se envía solo a la hoja de la campaña. Sin señal, queda en cola y se envía al volver.</p>
-              {!TZ_SYNC_URL && (
-                <label className="tz-campo">
-                  <span className="tz-lbl">Dirección de la hoja (te la pasa la coordinación)</span>
-                  <input type="text" value={cfg.syncUrl || ''} onChange={e => setC('syncUrl', e.target.value.trim())} placeholder="https://script.google.com/macros/s/…/exec" />
-                </label>
-              )}
-              <label className="tz-campo">
-                <span className="tz-lbl">Clave de la campaña</span>
-                <input type="text" autoComplete="off" value={cfg.clave || ''} onChange={e => setC('clave', e.target.value)} placeholder="La da la coordinación" />
-              </label>
+              <h3 className="tz-h3">Hoja de Google de la campaña</h3>
+              <p className="tz-p">Cada paciente se envía solo a la hoja. Sin señal, queda guardado aquí y se envía al volver.</p>
               {sync.msg && <div className={'tz-alerta tz-' + (sync.estado === 'error' ? 'alto' : sync.estado === 'offline' ? 'leve' : 'ok')}>{sync.msg}</div>}
               <p className="tz-p" style={{ marginTop: 10 }}>{puedeSync ? (pendientes ? pendientes + ' pendientes de enviar.' : 'Nada pendiente.') : 'Sincronización desactivada: falta la dirección o la clave.'}</p>
               <div className="tz-botones">
-                <button type="button" className="tz-btn tz-btn-sec" onClick={probarConexion}>Probar conexión</button>
                 <button type="button" className="tz-btn tz-btn-pri" disabled={!puedeSync} onClick={() => sincronizar(true)}>Enviar ahora</button>
               </div>
             </section>
