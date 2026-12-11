@@ -2,10 +2,9 @@
 // App de campo para las campañas: signos vitales, glucosa capilar y pruebas
 // rápidas de ITS. Todo se guarda en ESTE dispositivo (localStorage) y no
 // viaja a ningún servidor: funciona sin internet y no depende de la planilla.
-// Opcionalmente se descarga a Excel (CSV).
-// Además, si hay dirección y clave de sincronización, cada registro se envía
-// a una hoja de Google (backend/Tamizaje.gs) en cuanto hay internet; el
-// celular sigue siendo la copia principal y la cola se reintenta sola.
+// Cada paciente se envía solo a la hoja de la campaña (backend/Tamizaje.gs)
+// en cuanto hay internet; allí se genera su ficha en PDF y se guarda en Drive.
+// Sin señal, queda en cola en el celular y se reintenta sola.
 // Prefijo de globales: tz* / Tz*.
 
 const TZ_KEY = 'sociem_tamizaje_v1';
@@ -146,45 +145,19 @@ const tzVacio = (cfg) => ({
   notas: '', derivado: false, derivadoA: '',
 });
 
+const tzTxtAlerta = (ev) => ev && ev.nivel !== 'ok' ? ev.texto : '';
 // Registro tal como llega a la hoja: los datos crudos más las alertas en texto.
 const tzParaHoja = (r) => ({
   ...r,
   jornada: tzJornada(r.jornada).corto,
   alertas: tzEvaluar(r).filter(e => e.nivel !== 'ok').map(e => e.campo + ': ' + e.texto).join(' | '),
+  interp: {
+    pa: tzTxtAlerta(tzEvalPA(r.pas, r.pad)), fc: tzTxtAlerta(tzEvalFC(r.fc)), temp: tzTxtAlerta(tzEvalTemp(r.temp)),
+    sat: tzTxtAlerta(tzEvalSat(r.sat)), glu: tzTxtAlerta(tzEvalGlu(r.glucosa, r.glucosaTipo)),
+  },
 });
 const tzPendiente = (r) => r.syncAt !== r.actualizado;
 
-// ---------- Exportar ----------
-const tzDescargar = (nombre, contenido, tipo) => {
-  const blob = new Blob([contenido], { type: tipo });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = nombre;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-};
-// Excel en español abre bien el CSV con ";" y BOM. Las celdas que empiezan
-// con = + - @ se anteponen con ' para que Excel no las ejecute como fórmula.
-const tzCelda = (v) => {
-  let s = v === null || v === undefined ? '' : String(v);
-  if (/^[=+\-@]/.test(s)) s = "'" + s;
-  return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-};
-const tzCSV = (regs) => {
-  const cab = ['Jornada', 'N°', 'Fecha y hora', 'Lugar', 'Brigadista', 'Nombre', 'DNI', 'Edad', 'Sexo', 'Teléfono',
-    'Consentimiento', 'PA sistólica', 'PA diastólica', 'PA interpretación', 'FC', 'FC interpretación',
-    'Temperatura', 'Temp. interpretación', 'SatO2', 'SatO2 interpretación', 'Glucosa mg/dL', 'Glucosa tipo',
-    'Glucosa interpretación', 'VIH', 'Sífilis', 'Hepatitis B', 'Derivado', 'Derivado a', 'Notas'];
-  const txt = (ev) => ev ? ev.texto : '';
-  const filas = regs.map(r => [
-    tzJornada(r.jornada).corto, r.num, tzFechaHora(r.creado), r.lugar, r.brigadista, r.nombre, r.dni, r.edad, r.sexo, r.telefono,
-    r.consentimiento ? 'Sí' : 'No', r.pas, r.pad, txt(tzEvalPA(r.pas, r.pad)), r.fc, txt(tzEvalFC(r.fc)),
-    r.temp, txt(tzEvalTemp(r.temp)), r.sat, txt(tzEvalSat(r.sat)), r.glucosa, r.glucosa ? r.glucosaTipo : '',
-    txt(tzEvalGlu(r.glucosa, r.glucosaTipo)), TZ_ITS_TXT[r.vih || ''], TZ_ITS_TXT[r.sifilis || ''], TZ_ITS_TXT[r.hepb || ''],
-    r.derivado ? 'Sí' : 'No', r.derivadoA, r.notas,
-  ]);
-  return '﻿' + [cab, ...filas].map(f => f.map(tzCelda).join(';')).join('\r\n');
-};
 // ---------- Piezas de UI ----------
 const TzChip = ({ ev, corto }) => {
   if (!ev) return null;
@@ -355,112 +328,7 @@ const TzFormulario = ({ inicial, onGuardar, onCancelar, editando }) => {
   );
 };
 
-// ---------- Impresión (tarjetas y ficha) ----------
-const TzMarca = () => (
-  <div className="tzp-marca">
-    <img src={comiteLogoUrl('CPAIS')} alt="" />
-    <img src={LOGO_URL} alt="" />
-  </div>
-);
 const tzPA = (r) => (r.pas && r.pad) ? r.pas + '/' + r.pad + ' mmHg' : '';
-const tzU = (v, u) => (v === '' || v === null || v === undefined) ? '' : v + ' ' + u;
-
-const TzTarjetaSV = ({ r }) => (
-  <div className="tzp-tarjeta">
-    <TzMarca />
-    <div className="tzp-tit">Signos vitales</div>
-    <div className="tzp-dato"><span>Nombre</span><b>{r.nombre}</b></div>
-    <div className="tzp-dato"><span>Fecha</span><b>{tzFecha(r.creado)}</b></div>
-    <ul className="tzp-lista">
-      <li><span>Presión arterial:</span> <b>{tzPA(r)}</b></li>
-      <li><span>Frecuencia cardiaca:</span> <b>{tzU(r.fc, 'lpm')}</b></li>
-      <li><span>Temperatura:</span> <b>{tzU(r.temp, '°C')}</b></li>
-      <li><span>Saturación:</span> <b>{tzU(r.sat, '%')}</b></li>
-      <li><span>Glucemia:</span> <b>{r.glucosa ? r.glucosa + ' mg/dL (' + r.glucosaTipo + ')' : ''}</b></li>
-    </ul>
-    {r.derivado && <div className="tzp-deriva">Acudir a: {r.derivadoA || 'establecimiento de salud'}</div>}
-    <div className="tzp-pie">SOCIEM-UNA · Campaña de Salud CPAIS</div>
-  </div>
-);
-
-const TzTarjetaITS = ({ r }) => (
-  <div className="tzp-tarjeta">
-    <TzMarca />
-    <div className="tzp-tit">Tamizaje de ITS</div>
-    <div className="tzp-dato"><span>Nombre</span><b>{r.nombre}</b></div>
-    <div className="tzp-dato"><span>Fecha</span><b>{tzFecha(r.creado)}</b></div>
-    <ul className="tzp-lista">
-      <li><span>Sífilis:</span> <b>{r.sifilis ? TZ_ITS_TXT[r.sifilis] : ''}</b></li>
-      <li><span>VIH:</span> <b>{r.vih ? TZ_ITS_TXT[r.vih] : ''}</b></li>
-      <li><span>Hepatitis B:</span> <b>{r.hepb ? TZ_ITS_TXT[r.hepb] : ''}</b></li>
-    </ul>
-    <div className="tzp-nota">Prueba rápida de tamizaje. Un resultado reactivo requiere prueba confirmatoria.</div>
-    <div className="tzp-pie">SOCIEM-UNA · Campaña de Salud CPAIS</div>
-  </div>
-);
-
-const TzFicha = ({ r }) => {
-  const fila = (concepto, valor, ev) => (
-    <tr><td>{tzFecha(r.creado)}</td><td>{concepto}</td><td>{valor}{ev && ev.nivel !== 'ok' ? <em> · {ev.texto}</em> : null}</td></tr>
-  );
-  return (
-    <div className="tzp-ficha">
-      <div className="tzp-ficha-cab">
-        <h1>Ficha <i>de control</i></h1>
-        <TzMarca />
-      </div>
-      <div className="tzp-ficha-datos">
-        <div><span>Nombre</span><b>{r.nombre}</b></div>
-        <div><span>Fecha</span><b>{tzFecha(r.creado)}</b></div>
-        <div><span>Edad / Sexo</span><b>{[r.edad && r.edad + ' años', r.sexo].filter(Boolean).join(' · ')}</b></div>
-        <div><span>DNI</span><b>{r.dni}</b></div>
-      </div>
-      <table className="tzp-tabla">
-        <thead><tr><th>Fecha</th><th>Concepto</th><th>Resultado</th></tr></thead>
-        <tbody>
-          {fila('Presión arterial', tzPA(r), tzEvalPA(r.pas, r.pad))}
-          {fila('Frecuencia cardiaca', tzU(r.fc, 'lpm'), tzEvalFC(r.fc))}
-          {fila('Temperatura', tzU(r.temp, '°C'), tzEvalTemp(r.temp))}
-          {fila('Saturación', tzU(r.sat, '%'), tzEvalSat(r.sat))}
-        </tbody>
-      </table>
-      <div className="tzp-sub">Tamizaje de glucosa</div>
-      <table className="tzp-tabla">
-        <thead><tr><th>Fecha</th><th>Concepto</th><th>Resultado</th></tr></thead>
-        <tbody>{fila('Glucosa (' + r.glucosaTipo + ')', tzU(r.glucosa, 'mg/dL'), tzEvalGlu(r.glucosa, r.glucosaTipo))}</tbody>
-      </table>
-      <div className="tzp-sub">Tamizaje de ITS</div>
-      <table className="tzp-tabla">
-        <thead><tr><th>Fecha</th><th>Concepto</th><th>Resultado</th></tr></thead>
-        <tbody>
-          {fila('VIH', r.vih ? TZ_ITS_TXT[r.vih] : '')}
-          {fila('Sífilis', r.sifilis ? TZ_ITS_TXT[r.sifilis] : '')}
-          {fila('Hepatitis B', r.hepb ? TZ_ITS_TXT[r.hepb] : '')}
-        </tbody>
-      </table>
-      <div className="tzp-sub">Notas</div>
-      <div className="tzp-notas">
-        {r.notas}
-        {r.derivado && <p><b>Derivado a:</b> {r.derivadoA || 'establecimiento de salud'}</p>}
-      </div>
-      <div className="tzp-firma">
-        <span>Brigadista: {r.brigadista}</span>
-        <span>{r.lugar}</span>
-      </div>
-    </div>
-  );
-};
-
-const TzImpresion = ({ modo, regs }) => {
-  let contenido;
-  if (modo === 'ficha') contenido = regs.map(r => <TzFicha key={r.id} r={r} />);
-  else {
-    const Comp = modo === 'its' ? TzTarjetaITS : TzTarjetaSV;
-    const lista = modo === 'its' ? regs.filter(r => TZ_ITS.some(t => r[t.k])) : regs;
-    contenido = <div className="tzp-rejilla">{lista.map(r => <Comp key={r.id} r={r} />)}</div>;
-  }
-  return ReactDOM.createPortal(<div className="tz-print">{contenido}</div>, document.body);
-};
 
 // ---------- Página ----------
 const TamizajePage = ({ theme, toggleTheme }) => {
@@ -474,7 +342,6 @@ const TamizajePage = ({ theme, toggleTheme }) => {
   const [formKey, setFormKey] = React.useState(0);
   const [toast, setToast] = React.useState(null);
   const [fallo, setFallo] = React.useState('');
-  const [print, setPrint] = React.useState(null);
   const [q, setQ] = React.useState('');
   const [filtroJ, setFiltroJ] = React.useState('actual');
   // Sincronización con la hoja
@@ -507,22 +374,26 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     const url = (c.syncUrl || TZ_SYNC_URL || '').trim(), clave = (c.clave || TZ_SYNC_CLAVE || '').trim();
     if (!url || !clave) { if (manual) setSync({ estado: 'error', msg: 'Falta la dirección o la clave de sincronización.' }); return; }
     if (!navigator.onLine) { setSync({ estado: 'offline', msg: 'Sin internet: se enviará cuando vuelva la señal.' }); return; }
-    const lote = regsRef.current.filter(tzPendiente).slice(0, 40);
+    const lote = regsRef.current.filter(tzPendiente).slice(0, 10);
     const del = borradosRef.current.slice(0, 100);
-    if (!lote.length && !del.length) { setSync({ estado: 'ok', msg: 'Todo está en la hoja.' }); return; }
+    if (!lote.length && !del.length) { setSync({ estado: 'ok', msg: 'Todo enviado y con PDF.' }); return; }
     enviando.current = true;
-    setSync({ estado: 'enviando', msg: 'Enviando ' + (lote.length || del.length) + '…' });
+    setSync({ estado: 'enviando', msg: lote.length ? 'Generando PDF de ' + lote.length + '…' : 'Actualizando…' });
     try {
       const res = await fetch(url, { method: 'POST', body: JSON.stringify({ clave, registros: lote.map(tzParaHoja), eliminar: del }) });
       let data;
       try { data = await res.json(); } catch (e) { throw new Error('la hoja no respondió bien (¿está desplegada y con espacio?)'); }
       if (!data.ok) throw new Error(data.error || 'error de la hoja');
       const enviados = new Map(lote.map(r => [r.id, r.actualizado]));
-      setRegs(prev => prev.map(r => enviados.get(r.id) === r.actualizado ? { ...r, syncAt: r.actualizado } : r));
+      const pdfs = data.pdfs || {};
+      setRegs(prev => prev.map(r => {
+        const pdf = pdfs[r.id] || r.pdf;
+        return enviados.get(r.id) === r.actualizado ? { ...r, syncAt: r.actualizado, pdf } : (pdf !== r.pdf ? { ...r, pdf } : r);
+      }));
       setBorrados(prev => prev.filter(id => del.indexOf(id) < 0));
-      setSync({ estado: 'ok', msg: 'En la hoja · ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
+      setSync({ estado: 'ok', msg: 'PDF listos · ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) });
       enviando.current = false;
-      if (lote.length === 40 || del.length === 100) setTimeout(() => sincronizar(), 800);
+      if (lote.length === 10 || del.length === 100) setTimeout(() => sincronizar(), 800);
     } catch (err) {
       enviando.current = false;
       setSync({ estado: 'error', msg: 'No se pudo enviar: ' + (err && err.message || err) + '. Se reintentará.' });
@@ -542,22 +413,12 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     return () => { clearInterval(i); window.removeEventListener('online', on); };
   }, [puedeSync]);
 
-  // Avisar antes de cerrar si hay datos sin exportar.
+  // Avisar antes de cerrar si hay pacientes que aún no se enviaron.
   React.useEffect(() => {
-    // Con la sincronización al día ya hay copia fuera del celular.
-    const h = (e) => { if (regs.length && !cfg.exportado && (!puedeSync || pendientes)) { e.preventDefault(); e.returnValue = ''; } };
+    const h = (e) => { if (pendientes) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
-  }, [regs.length, cfg.exportado, puedeSync, pendientes]);
-  // Imprimir: montar el portal, dejar que pinte y abrir el diálogo.
-  React.useEffect(() => {
-    if (!print) return;
-    document.body.classList.add('tz-imprimiendo');
-    const fin = () => { document.body.classList.remove('tz-imprimiendo'); setPrint(null); };
-    window.addEventListener('afterprint', fin);
-    const t = setTimeout(() => window.print(), 400);
-    return () => { clearTimeout(t); window.removeEventListener('afterprint', fin); document.body.classList.remove('tz-imprimiendo'); };
-  }, [print]);
+  }, [pendientes]);
   React.useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 7000);
@@ -574,39 +435,24 @@ const TamizajePage = ({ theme, toggleTheme }) => {
     const ahora = new Date().toISOString();
     if (f.id) {
       setRegs(prev => prev.map(r => r.id === f.id ? { ...f, actualizado: ahora } : r));
-      setToast({ texto: 'Cambios guardados: ' + f.nombre, r: { ...f } });
+      setToast({ texto: 'Cambios guardados: ' + f.nombre + '. Se rehace su PDF.' });
       setEdit(null);
       setVista('lista');
     } else {
       const num = regs.filter(r => r.jornada === cfg.jornada).reduce((m, r) => Math.max(m, r.num || 0), 0) + 1;
       const nuevo = { ...f, jornada: cfg.jornada, lugar: cfg.lugar, brigadista: cfg.brigadista, id: tzNuevoId(), num, creado: ahora, actualizado: ahora };
       setRegs(prev => [...prev, nuevo]);
-      setToast({ texto: 'Guardado N° ' + num + ': ' + nuevo.nombre, r: nuevo });
+      setToast({ texto: 'Guardado N° ' + num + ': ' + nuevo.nombre + '. Su PDF se sube a Drive solo.' });
       setFormKey(k => k + 1);
     }
-    setCfg(p => ({ ...p, exportado: false }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const eliminar = (r) => {
-    if (!window.confirm('¿Eliminar el registro de ' + r.nombre + '?' + (r.syncAt ? ' También se borrará de la hoja.' : '') + ' No se puede deshacer.')) return;
+    if (!window.confirm('¿Eliminar el registro de ' + r.nombre + '?' + (r.syncAt ? ' También se borrará de la hoja y su PDF.' : '') + ' No se puede deshacer.')) return;
     setRegs(prev => prev.filter(x => x.id !== r.id));
     if (r.syncAt) setBorrados(prev => prev.concat(r.id));
   };
   const editar = (r) => { setEdit(r); setVista('nuevo'); window.scrollTo({ top: 0 }); };
-
-  const exportarCSV = (lista, sufijo) => {
-    if (!lista.length) return;
-    tzDescargar('tamizaje-sociem-' + sufijo + '-' + tzHoy() + '.csv', tzCSV(lista), 'text/csv;charset=utf-8');
-    setCfg(p => ({ ...p, exportado: true }));
-  };
-  const borrarTodo = () => {
-    if (!regs.length) return;
-    const aviso = pendientes
-      ? pendientes + ' registros AÚN NO llegaron a la hoja y se perderán si no los exportaste. '
-      : (puedeSync ? 'Todos ya están en la hoja; esto solo los quita de este celular. ' : '');
-    if (!window.confirm(aviso + '¿Borrar los ' + regs.length + ' registros de ESTE dispositivo? No se puede deshacer.')) return;
-    setRegs([]);
-  };
 
   // Lista filtrada
   const listaVisible = regs
@@ -679,7 +525,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
         <button role="tab" aria-selected={vista === 'lista'} className={vista === 'lista' ? 'on' : ''}
           onClick={() => setVista('lista')}>Atendidos <span className="tz-badge">{deJornada.length}</span></button>
         <button role="tab" aria-selected={vista === 'resumen'} className={vista === 'resumen' ? 'on' : ''}
-          onClick={() => setVista('resumen')}>Resumen y exportar</button>
+          onClick={() => setVista('resumen')}>Resumen</button>
       </nav>
 
       {fallo && <div className="tz-error" role="alert">{fallo}</div>}
@@ -713,7 +559,7 @@ const TamizajePage = ({ theme, toggleTheme }) => {
                       <small>{[r.edad && r.edad + ' a', r.sexo, tzFechaHora(r.creado), filtroJ !== 'actual' && tzJornada(r.jornada).corto].filter(Boolean).join(' · ')}</small>
                     </div>
                     {r.derivado && <span className="tz-chip tz-alto">Derivado</span>}
-                    {puedeSync && tzPendiente(r) && <span className="tz-chip tz-leve" title="Aún no llegó a la hoja">☁ pendiente</span>}
+                    {tzPendiente(r) && <span className="tz-chip tz-leve" title="Aún no se envía">☁ pendiente</span>}
                   </div>
                   <div className="tz-item-vals">
                     {tzPA(r) && <span>PA {r.pas}/{r.pad}</span>}
@@ -726,9 +572,9 @@ const TamizajePage = ({ theme, toggleTheme }) => {
                   {ev.length > 0 && <div className="tz-item-chips">{ev.map((e, i) => <TzChip key={i} ev={e} />)}</div>}
                   <div className="tz-item-acc">
                     <button type="button" onClick={() => editar(r)}>Editar</button>
-                    <button type="button" onClick={() => setPrint({ modo: 'sv', regs: [r] })}>Tarjeta SV</button>
-                    {TZ_ITS.some(t => r[t.k]) && <button type="button" onClick={() => setPrint({ modo: 'its', regs: [r] })}>Tarjeta ITS</button>}
-                    <button type="button" onClick={() => setPrint({ modo: 'ficha', regs: [r] })}>Ficha</button>
+                    {r.pdf && !tzPendiente(r)
+                      ? <a className="tz-pdf" href={r.pdf} target="_blank" rel="noopener noreferrer">Ver PDF</a>
+                      : <span className="tz-pdf-esp">PDF al enviarse…</span>}
                     <button type="button" className="tz-peligro" onClick={() => eliminar(r)}>Eliminar</button>
                   </div>
                 </article>
@@ -753,40 +599,6 @@ const TamizajePage = ({ theme, toggleTheme }) => {
               </table>
             </section>
 
-            <section className="tz-card">
-              <h3 className="tz-h3">Hoja de Google de la campaña</h3>
-              <p className="tz-p">Cada paciente se envía solo a la hoja. Sin señal, queda guardado aquí y se envía al volver.</p>
-              {sync.msg && <div className={'tz-alerta tz-' + (sync.estado === 'error' ? 'alto' : sync.estado === 'offline' ? 'leve' : 'ok')}>{sync.msg}</div>}
-              <p className="tz-p" style={{ marginTop: 10 }}>{puedeSync ? (pendientes ? pendientes + ' pendientes de enviar.' : 'Nada pendiente.') : 'Sincronización desactivada: falta la dirección o la clave.'}</p>
-              <div className="tz-botones">
-                <button type="button" className="tz-btn tz-btn-pri" disabled={!puedeSync} onClick={() => sincronizar(true)}>Enviar ahora</button>
-              </div>
-            </section>
-
-            <section className="tz-card">
-              <h3 className="tz-h3">Descargar Excel (opcional)</h3>
-              <p className="tz-p">Todo ya llega a la hoja compartida. Esto es solo una copia por si la necesitas.</p>
-              <div className="tz-botones">
-                <button type="button" className="tz-btn tz-btn-pri" disabled={!deJornada.length} onClick={() => exportarCSV(deJornada, cfg.jornada)}>Excel de esta jornada ({deJornada.length})</button>
-                <button type="button" className="tz-btn tz-btn-sec" disabled={!regs.length} onClick={() => exportarCSV(regs, 'todo')}>Excel de todo ({regs.length})</button>
-              </div>
-            </section>
-
-            <section className="tz-card">
-              <h3 className="tz-h3">Imprimir la jornada</h3>
-              <div className="tz-botones">
-                <button type="button" className="tz-btn tz-btn-sec" disabled={!deJornada.length} onClick={() => setPrint({ modo: 'sv', regs: deJornada })}>Tarjetas de signos vitales</button>
-                <button type="button" className="tz-btn tz-btn-sec" disabled={!deJornada.some(r => TZ_ITS.some(t => r[t.k]))} onClick={() => setPrint({ modo: 'its', regs: deJornada })}>Tarjetas de ITS</button>
-                <button type="button" className="tz-btn tz-btn-sec" disabled={!deJornada.length} onClick={() => setPrint({ modo: 'ficha', regs: deJornada })}>Fichas de control</button>
-              </div>
-            </section>
-
-            <section className="tz-card tz-card-peligro">
-              <h3 className="tz-h3">Privacidad</h3>
-              <p className="tz-p">Los resultados de VIH, sífilis y hepatitis B son datos sensibles. Entrégalos en privado. Al terminar la campaña, cuando arriba diga ☁ ✓ (todo está en la hoja), puedes borrar los datos de este celular.</p>
-              <button type="button" className="tz-btn tz-btn-peligro" disabled={!regs.length} onClick={borrarTodo}>Borrar todo de este dispositivo</button>
-            </section>
-
             <p className="tz-legal">Las interpretaciones son orientativas para tamizaje comunitario y no reemplazan el criterio del médico supervisor. Saturación referida a la altura de Puno (≈3800 m).</p>
           </div>
         )}
@@ -795,11 +607,9 @@ const TamizajePage = ({ theme, toggleTheme }) => {
       {toast && (
         <div className={'tz-toast' + (toast.error ? ' error' : '')} role="status">
           <span>{toast.texto}</span>
-          {toast.r && <button type="button" onClick={() => setPrint({ modo: 'sv', regs: [toast.r] })}>Imprimir tarjeta</button>}
           <button type="button" aria-label="Cerrar" onClick={() => setToast(null)}>×</button>
         </div>
       )}
-      {print && <TzImpresion modo={print.modo} regs={print.regs} />}
     </div>
   );
 };
