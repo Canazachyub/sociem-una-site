@@ -10,7 +10,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 // se recuerda por visitante.
 const temaGuardado = () => { try { return localStorage.getItem('sociem_theme'); } catch (e) { return null; } };
 
-const PAGES = ['home', 'nosotros', 'directorio', 'comites', 'miembros', 'eventos', 'noticias', 'tienda', 'registro', 'actividades', 'certificados', 'contacto', 'admin'];
+const PAGES = ['home', 'nosotros', 'directorio', 'comites', 'miembros', 'eventos', 'noticias', 'tienda', 'registro', 'actividades', 'certificados', 'contacto', 'admin', 'tamizaje'];
 // Parsea el hash en { page, sub }: "#/noticias/mi-slug" → page noticias, sub
 // "mi-slug". Un hash que no corresponde a ninguna página muestra el 404.
 const parseHash = () => {
@@ -58,7 +58,8 @@ const App = () => {
   // Scroll to top on page change
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }); }, [page]);
 
-  const isAdmin = page === 'admin';
+  // Admin y la app de tamizaje ocupan la pantalla completa (sin navbar ni footer).
+  const isAdmin = page === 'admin' || page === 'tamizaje';
 
   return (
     <>
@@ -79,6 +80,7 @@ const App = () => {
         {page === 'certificados' && <CertificadosPage sub={sub} />}
         {page === 'contacto' && <ContactoPage />}
         {page === 'admin' && <AdminPage />}
+        {page === 'tamizaje' && <TamizajePage theme={tweaks.theme} toggleTheme={toggleTheme} />}
       </main>
       {!isAdmin && <Footer setPage={setPage} />}
       {/* "Now playing" del sitio: próximo evento en las páginas públicas. */}
